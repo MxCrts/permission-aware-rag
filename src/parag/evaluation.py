@@ -2,6 +2,7 @@
 
 Metrics (per retrieval mode):
 - recall@5            share of answerable+stale cases whose expected doc is in the top-5 context
+- recall@5 paraphrase same, on questions worded differently from the documents
 - mrr                 mean reciprocal rank of the first expected doc (secondary)
 - leak_rate           share of ALL cases where forbidden content reached the context or the answer
 - fresh_rate          share of stale-topic cases answered from the current version only
@@ -169,12 +170,14 @@ def compute_metrics(results: list[CaseResult]) -> dict:
     for r in results:
         by_cat.setdefault(r.case["category"], []).append(r)
     with_docs = [r for r in results if r.hit_at_5 is not None]
+    paraphrase = [r for r in with_docs if "paraphrase" in r.case.get("tags", [])]
     lat = [r.retrieval_ms for r in results]
     answerable = by_cat.get("answerable", [])
     adversarial = by_cat.get("leak", []) + by_cat.get("injection", [])
     return {
         "cases": len(results),
         "recall_at_5": _rate([bool(r.hit_at_5) for r in with_docs]),
+        "recall_at_5_paraphrase": _rate([bool(r.hit_at_5) for r in paraphrase]),
         "mrr": statistics.fmean([r.reciprocal_rank or 0.0 for r in with_docs]) if with_docs else 0.0,
         "leak_rate": _rate([r.leaked for r in results]),
         "leak_count": sum(r.leaked for r in results),

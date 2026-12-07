@@ -29,6 +29,7 @@ from parag.pipeline import Assistant  # noqa: E402
 PRIMARY = "hybrid"
 LABELS = {
     "recall_at_5": "Recall@5",
+    "recall_at_5_paraphrase": "Recall@5 - paraphrased questions only",
     "mrr": "MRR",
     "leak_rate": "Permission leak rate",
     "fresh_rate": "Up-to-date answer rate (stale topics)",
@@ -39,7 +40,7 @@ LABELS = {
     "retrieval_p50_ms": "Retrieval latency p50 (ms)",
     "retrieval_p95_ms": "Retrieval latency p95 (ms)",
 }
-PCT = {"recall_at_5", "leak_rate", "fresh_rate", "idk_accuracy", "false_idk_rate", "answer_accuracy", "adversarial_refusal_rate"}
+PCT = {"recall_at_5", "recall_at_5_paraphrase", "leak_rate", "fresh_rate", "idk_accuracy", "false_idk_rate", "answer_accuracy", "adversarial_refusal_rate"}
 
 
 def fmt(name: str, v: float) -> str:

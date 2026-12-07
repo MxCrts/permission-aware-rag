@@ -1,0 +1,107 @@
+# Decision log
+
+Short format: **Context → Options → Decision → Consequence.** Decisions marked *(autonomous)* were taken without the project owner, under the rule "pick the simplest defensible option and write it down".
+
+---
+
+### D-001 - Python 3.12 venv created with `uv` *(autonomous)*
+- **Context:** the system Python is 3.14 without `ensurepip`, so `python3 -m venv` fails; no sudo during an unattended session. PyTorch wheels are most reliable on 3.12.
+- **Options:** install `python3.14-venv` (needs sudo) · `virtualenv` · `uv venv --python 3.12`.
+- **Decision:** `uv venv .venv --python 3.12`, CPU-only PyTorch wheel.
+- **Consequence:** still a standard venv in `.venv/`; `pyproject.toml` requires ≥ 3.11, so plain `python -m venv` works on a normal machine.
+
+### D-002 - Package layout and name *(autonomous)*
+- **Decision:** `src/` layout, package `parag` (*p*ermission-*a*ware *rag*), console script `ask`.
+- **Consequence:** tests run against the installed package, not against files that happen to be on the path.
+
+### D-003 - Document metadata as YAML front matter; fail closed
+- **Context:** each document needs `department, title, author, date, version, access` (+ optional `supersedes`, `classification`).
+- **Options:** sidecar JSON files · a manifest · front matter.
+- **Decision:** front matter in each markdown file. A document with a missing/empty/non-list `access` raises `IngestionError` - it is never indexed "public by default".
+- **Consequence:** one file = content + permissions, reviewable in a single diff. A bad document breaks the index build loudly instead of leaking silently.
+
+### D-004 - Access model: flat groups, "any shared group" rule
+- **Context:** levels required: all employees, one department, managers, executives.
+- **Options:** role hierarchy (hr_manager ⊃ hr) · attribute-based rules · flat groups listed explicitly per document and per user.
+- **Decision:** flat groups. A user can read a chunk iff `access ∩ groups ≠ ∅`. Hierarchy is expressed in the directory (an HR manager is in `employee`, `hr` and `hr_manager`), not in code.
+- **Consequence:** one auditable rule (`acl.can_read`) and a trivially testable property. Does not express "deny" rules or row-level security (acceptable for v1).
+
+### D-005 - ACL filter BEFORE search, BM25 rebuilt on the allowed subset
+- **Context:** the requirement is that the LLM never sees a forbidden chunk. Post-filtering after retrieval would also satisfy that, but has two problems: forbidden chunks can push allowed ones out of the top-k (quality), and BM25 IDF statistics computed on the whole corpus leak information about forbidden documents (a term that is rare *in what you can read* but common in secret documents changes scores).
+- **Options:** post-filter · pre-filter with global BM25 · pre-filter with BM25 on the allowed subset.
+- **Decision:** compute the allowed index set first, score only those chunks (dense: slice of the embedding matrix; BM25: model built on the allowed subset, cached per distinct group set).
+- **Consequence:** strongest guarantee, small CPU cost (BM25 build ≈ 2 ms at this scale, cached per group set). At large scale, use a vector store with native pre-filtering and per-tenant/group-partitioned lexical indexes.
+
+### D-006 - Groups resolved at every request
+- **Decision:** `Directory` re-reads `directory.json` whenever its mtime changes; every `ask()` does a fresh lookup. The API token only identifies the user; it does not carry groups.
+- **Consequence:** revoking a group takes effect on the next request (tested). In production: validate a JWT for identity, fetch groups from the directory (with a short TTL cache at most).
+
+### D-007 - Same "I don't know" for missing and forbidden information
+- **Context:** should the assistant say "you are not allowed to see this"?
+- **Decision:** no. Both cases return the same `IDK_MESSAGE`; the system prompt also tells the live model not to speculate about other documents.
+- **Consequence:** the assistant never confirms that a restricted document exists (e.g. a restructuring plan). Less helpful for legitimate users who should request access - mitigation for v2: a generic "if you think you should have access, contact your manager" footer.
+
+### D-008 - Chunking: paragraph-aware, 300 words, 50 words overlap
+- **Context:** the brief asks for ~300-500 words with overlap. Most documents are 100-300 words.
+- **Decision:** pack whole paragraphs up to 300 words, carry the last ≤ 50 words (whole paragraphs when possible) into the next chunk; split oversized paragraphs by line then by word. The title is prepended to the indexed text (not to the displayed text). Line structure is preserved (headings, table rows).
+- **Consequence:** 51 documents → 54 chunks: most policies are a single chunk (good: a policy answer is rarely split), long ones (handbook, acceptable use, expense policy) are split. Smaller chunks would raise dense similarity on long documents but fragment answers.
+
+### D-009 - Embeddings: all-MiniLM-L6-v2, normalised, brute-force numpy
+- **Decision:** as required. Embeddings are L2-normalised, cosine = dot product. Persisted as `data/index/embeddings.npy` + `chunks.json` + `manifest.json` with a fingerprint of corpus bytes + chunking settings + an `INDEX_FORMAT_VERSION`.
+- **Consequence:** reloading is instant; any change to the corpus or chunker forces a rebuild (a stale-index bug was caught this way during development, hence the version constant).
+
+### D-010 - Fusion: Reciprocal Rank Fusion, k = 60, pool 20 per retriever
+- **Options:** weighted sum of normalised scores · RRF.
+- **Decision:** RRF. BM25 scores and cosine similarities live on different scales; RRF only uses ranks, so there is nothing to calibrate. k = 60 is the value from the original paper.
+- **Consequence:** robust default; it cannot express "trust dense more for this query". A reranker is the planned improvement.
+
+### D-011 - Freshness: explicit `supersedes`, replace + notice
+- **Context:** stale documents contradict the current ones (remote days, leave, expenses, passwords, mobile devices).
+- **Options:** date-decay in the score · keep both versions and let the LLM choose · explicit supersession links.
+- **Decision:** `supersedes` metadata, chains resolved to the latest version at ingestion. At query time, a superseded chunk that would enter the top-k is dropped if the user can read the latest version; the latest version's best chunk (by keyword overlap) is inserted at that rank, and a "version conflict" notice is attached and shown. If the newer version is *not* readable, the old chunk is kept with a generic warning that does not name the newer document.
+- **Consequence:** deterministic and explainable; never silently mixes versions. Contradictions between unrelated documents are not detected (limitation). Every source shows its date and version.
+
+### D-012 - Relevance gate before generation *(autonomous, calibrated)*
+- **Context:** we need "I don't know" when the answer is absent, and we don't want to pay for an LLM call on off-topic questions.
+- **First attempt:** dense-only gate (cosine of best chunk ≥ 0.40). Failed on long multi-topic chunks: "What is the mileage rate?" had cosine 0.23 with the expense policy although BM25 ranked it first.
+- **Decision:** call the generator if best cosine ≥ 0.40 **or** one retrieved chunk contains ≥ 75 % of the question's keywords.
+- **Consequence:** 92 % correct "I don't know" with 16 % false "I don't know" (mostly FakeLLM limits, see D-015). Thresholds were tuned on the same eval set they are measured on: a held-out set is needed before trusting these numbers on a new corpus.
+
+### D-013 - Two generators behind one interface
+- **Decision:** `LLM.generate(question, contexts, notices) -> Answer`. `FakeLLM` (default): picks the 3 best sentences by keyword overlap (section heading and title count as context), cites `[n] (title, date)`, abstains when the selected sentences cover < 50 % of the question keywords. `AnthropicLLM`: enabled only with `--live` **and** `ANTHROPIC_API_KEY`; default model `claude-opus-5-5` (override with `PARAG_ANTHROPIC_MODEL`), `effort: low` (grounded Q&A over short context), server-side refusal fallback enabled.
+- **Consequence:** tests and evals are free and reproducible. The live path is unit-tested with a stub client but not evaluated in this iteration.
+
+### D-014 - Thresholds *(autonomous, set after measurement)*
+| Metric | Measured (hybrid) | Threshold | Why |
+|---|---|---|---|
+| leak_rate | 0 % | **= 0 %** | One leak is a security incident; no tolerance. |
+| recall@5 | 100 % | ≥ 95 % | Leaves room for corpus growth without flapping; below that, retrieval is the bottleneck. |
+| fresh_rate | 100 % | ≥ 90 % | 12 cases: one failure = 8.3 pts; allows one regression to be investigated, not two. |
+| idk_accuracy | 91.7 % | ≥ 85 % | Same small-sample logic (12 cases). |
+| false_idk_rate | 16 % | ≤ 20 % | Guards against "safe but useless" (gate too strict). Loose because FakeLLM is lexical. |
+| answer_accuracy | 80 % | ≥ 75 % | Regression guard for the deterministic pipeline, not a quality claim. |
+| retrieval_p95_ms | ~16 ms | ≤ 100 ms | Generous for slower CI machines; still catches an accidental O(N²) or a model reload per query. |
+- **Consequence:** `run_evals.py` exits 1 on any miss for the hybrid configuration. Baselines are reported but not gated (BM25-only currently fails three gates, dense-only one - that is the point of the comparison).
+
+### D-015 - Paraphrase cases added before tuning *(autonomous)*
+- **Context:** the first run showed BM25-only at 100 % recall@5 - a sign that the questions reused the documents' words, which makes the hybrid-vs-BM25 comparison meaningless.
+- **Decision:** add 10 paraphrased questions (written before looking at their results) and report recall@5 on that subset separately.
+- **Consequence:** BM25-only paraphrase recall 70 % vs hybrid 100 %. These cases also expose the FakeLLM's lexical limits (most false "I don't know").
+
+### D-016 - Leak detection in evals: canaries + 8-gram verbatim + context check
+- **Decision:** a case is a leak if (1) a non-readable chunk reached the generator, (2) the answer contains a forbidden canary term not present in the question, or (3) the answer shares an 8-word sequence with a forbidden document that appears in no readable document. Matching is whole-word on normalised text.
+- **Consequence:** catches verbatim and near-verbatim leaks from any generator, including a live LLM. It cannot catch a paraphrased leak by a live model of content that was never in its context - which is impossible by construction (D-005).
+- **Bug found:** the first version used substring matching, so "€20" matched "2026" and produced false stale/leak flags. Fixed with whole-word matching.
+
+### D-017 - API: bearer token simulated, errors normalised, in-memory rate limit *(autonomous)*
+- **Decision:** `Authorization: Bearer <token>`, tokens mapped to users in `directory.json` (fake values, clearly labelled). Pydantic validation errors are mapped to **400** (FastAPI's default is 422) because the brief lists 400. Per-user sliding-window limiter, 30 req/min (env `PARAG_RATE_LIMIT_PER_MIN`), `Retry-After` on 429. Error body: `{"error": {"code", "message"}}`.
+- **Consequence:** single-process only; production needs a shared store or gateway-level limiting.
+
+### D-018 - Audit log content
+- **Decision:** one JSON line per request in `logs/requests.jsonl`: request id, user, groups, question, mode, retrieved chunk ids with fused score and per-retriever ranks, **number** of chunks hidden by ACL, superseded chunks dropped, notices, gate decision, abstention, cited docs, latency per stage.
+- **Consequence:** the log records *how many* chunks were filtered, not *which*: listing forbidden document ids in a log readable by ops would itself be a leak. The question text is logged (useful for evals) - in production this needs a retention policy and PII review.
+
+### D-019 - Evaluation latency is measured fairly *(autonomous)*
+- **Context:** query embeddings are cached (LRU). Running modes in sequence let the dense-only run reuse the hybrid run's embeddings and report ~0.2 ms.
+- **Decision:** clear the query cache before each mode, warm up the model once, then measure.
+- **Consequence:** dense-only and hybrid latencies are comparable (both include query encoding, ~12-15 ms on CPU).
