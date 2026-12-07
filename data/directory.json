@@ -1,0 +1,25 @@
+{
+  "_comment": "Fictional directory for Corvane Industries. Simulates an identity provider (IdP). Tokens are FAKE and exist only to simulate bearer authentication in the demo API. Groups are resolved from this file at every request.",
+  "groups": {
+    "employee": "All Corvane employees",
+    "hr": "HR department staff",
+    "hr_manager": "HR managers (compensation, restructuring)",
+    "finance": "Finance department staff",
+    "finance_manager": "Finance managers (budgets, results)",
+    "it": "IT department staff",
+    "it_admin": "IT administrators and security office",
+    "executive": "Executive Committee"
+  },
+  "users": {
+    "u1001": {"name": "Alice Martin", "title": "Production Engineer", "groups": ["employee"], "active": true, "token": "demo-token-alice"},
+    "u1002": {"name": "Bruno Leroy", "title": "Sales Representative", "groups": ["employee"], "active": true, "token": "demo-token-bruno"},
+    "u2001": {"name": "Chloé Bernard", "title": "HR Specialist", "groups": ["employee", "hr"], "active": true, "token": "demo-token-chloe"},
+    "u2002": {"name": "David Moreau", "title": "HR Manager", "groups": ["employee", "hr", "hr_manager"], "active": true, "token": "demo-token-david"},
+    "u3001": {"name": "Emma Petit", "title": "Accountant", "groups": ["employee", "finance"], "active": true, "token": "demo-token-emma"},
+    "u3002": {"name": "Farid Haddad", "title": "Head of Financial Planning", "groups": ["employee", "finance", "finance_manager"], "active": true, "token": "demo-token-farid"},
+    "u4001": {"name": "Gaël Roux", "title": "Systems Engineer", "groups": ["employee", "it"], "active": true, "token": "demo-token-gael"},
+    "u4002": {"name": "Hana Kim", "title": "Security Administrator", "groups": ["employee", "it", "it_admin"], "active": true, "token": "demo-token-hana"},
+    "u5001": {"name": "Inès Garnier", "title": "Chief Executive Officer", "groups": ["employee", "executive"], "active": true, "token": "demo-token-ines"},
+    "u9001": {"name": "Jules Fontaine", "title": "Former Logistics Planner", "groups": ["employee"], "active": false, "token": "demo-token-jules"}
+  }
+}
