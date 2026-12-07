@@ -9,11 +9,10 @@ For each retrieved chunk whose document has been superseded:
 
 from __future__ import annotations
 
-import numpy as np
-
 from .acl import can_read
 from .index import HybridIndex
 from .models import FreshnessNotice, RetrievedChunk, User
+from .text import tokenize
 
 
 def apply_freshness(
@@ -45,10 +44,10 @@ def apply_freshness(
             )
             if not any(i_c.chunk_id in present for i_c in new_chunks):
                 # Bring in the best-matching chunk of the current version, at the old chunk's rank.
-                sims = index.dense_scores(query, np.array(new_ids, dtype=np.int64))
-                best = int(np.argmax(sims))
-                best_chunk = new_chunks[best]
-                out.append(RetrievedChunk(chunk=best_chunk, score=r.score, dense_similarity=float(sims[best])))
+                # Lexical overlap keeps this step embedding-free (so the BM25 baseline stays pure).
+                q = set(tokenize(query))
+                best_chunk = max(new_chunks, key=lambda ch: (len(q & set(tokenize(ch.index_text))), -ch.position))
+                out.append(RetrievedChunk(chunk=best_chunk, score=r.score, dense_similarity=r.dense_similarity))
                 present.add(best_chunk.chunk_id)
         else:
             notices.setdefault(c.doc_id, FreshnessNotice(c.doc_id, c.source_label(), None, None))

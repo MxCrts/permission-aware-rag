@@ -16,6 +16,7 @@ from .index import HybridIndex
 from .llm import IDK_MESSAGE, LLM, FakeLLM
 from .models import Answer, RetrievalResult, User
 from .retriever import Retriever
+from .text import tokenize
 
 
 class UnknownUserError(LookupError):
@@ -80,6 +81,7 @@ class Assistant:
         self.index = index or HybridIndex.load_or_build(self.settings)
         self.directory = directory or Directory(self.settings.directory_path)
         self.retriever = Retriever(self.index)
+        self.index.warmup()  # load the embedding model now, not during the first question
         self.llm = llm or FakeLLM()
         if log_path is True:
             log_path = self.settings.log_path
@@ -93,14 +95,25 @@ class Assistant:
             raise InactiveUserError(user_id)
         return user
 
+    def passes_relevance_gate(self, question: str, retrieval: RetrievalResult) -> bool:
+        """Cheap check before paying for generation: is anything retrieved actually on topic?"""
+        if not retrieval.chunks:
+            return False
+        if retrieval.top_similarity >= self.settings.min_dense_similarity:
+            return True
+        q_terms = set(tokenize(question))
+        if not q_terms:
+            return False
+        best = max(len(q_terms & set(tokenize(rc.chunk.index_text))) / len(q_terms) for rc in retrieval.chunks)
+        return best >= self.settings.min_lexical_coverage
+
     def ask(self, user_id: str, question: str, mode: str = "hybrid") -> AskResult:
         request_id = uuid.uuid4().hex[:12]
         t0 = time.perf_counter()
         user = self.resolve_user(user_id)
         retrieval = self.retriever.retrieve(user, question, mode=mode)
 
-        # Relevance gate: if nothing retrieved is semantically close, do not call the LLM at all.
-        gated = retrieval.top_similarity < self.settings.min_dense_similarity
+        gated = not self.passes_relevance_gate(question, retrieval)
         t_gen = time.perf_counter()
         if gated or not retrieval.chunks:
             answer = Answer(IDK_MESSAGE, [], True, self.llm.name)

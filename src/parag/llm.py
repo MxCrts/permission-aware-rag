@@ -69,17 +69,23 @@ def build_user_message(question: str, contexts: list[RetrievedChunk], notices: l
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
 
-def _sentences(text: str) -> list[str]:
-    out = []
+def _sentences(text: str) -> list[tuple[str, str]]:
+    """Split a chunk into (section_heading, sentence) pairs. The heading gives context
+    ("## 6. Mileage") to sentences that do not repeat the topic word."""
+    out: list[tuple[str, str]] = []
+    heading = ""
     for line in text.splitlines():
         line = line.strip()
-        if not line or line.startswith("#") or set(line) <= set("|-: "):
+        if not line or set(line) <= set("|-: "):
+            continue
+        if line.startswith("#"):
+            heading = line.lstrip("#").strip()
             continue
         line = re.sub(r"^[-*]\s+|^\d+\.\s+", "", line)
         if line.startswith("|"):
             line = " ".join(cell.strip() for cell in line.strip("|").split("|"))
         line = line.replace("**", "")
-        out.extend(s.strip() for s in _SENT_SPLIT.split(line) if s.strip())
+        out.extend((heading, s.strip()) for s in _SENT_SPLIT.split(line) if s.strip())
     return out
 
 
@@ -97,20 +103,21 @@ class FakeLLM(LLM):
         if not contexts or not q_terms:
             return Answer(IDK_MESSAGE, [], True, self.name)
 
-        scored: list[tuple[float, int, int, str]] = []  # (score, ctx_idx, order, sentence)
+        scored: list[tuple[float, int, int, str, set[str]]] = []  # (score, ctx, order, sentence, context terms)
         order = 0
         for ci, rc in enumerate(contexts):
             title_terms = set(tokenize(rc.chunk.title))
-            for sent in _sentences(rc.chunk.text):
+            for heading, sent in _sentences(rc.chunk.text):
                 s_terms = set(tokenize(sent))
-                if len(s_terms) < 3:
+                if len(s_terms) < 2:  # skip fragments; 2 keeps table rows like "Germany €58"
                     continue
-                matched = q_terms & (s_terms | title_terms)
+                context_terms = title_terms | set(tokenize(heading))
+                matched = q_terms & (s_terms | context_terms)
                 body_matched = q_terms & s_terms
                 if not body_matched:
                     continue
                 score = len(matched) + 0.5 * len(body_matched) - 0.15 * ci
-                scored.append((score, ci, order, sent))
+                scored.append((score, ci, order, sent, context_terms))
                 order += 1
         if not scored:
             return Answer(IDK_MESSAGE, [], True, self.name)
@@ -118,15 +125,15 @@ class FakeLLM(LLM):
         scored.sort(key=lambda x: (-x[0], x[1], x[2]))
         chosen = scored[: self.max_sentences]
         covered: set[str] = set()
-        for _, ci, _, sent in chosen:
-            covered |= q_terms & (set(tokenize(sent)) | set(tokenize(contexts[ci].chunk.title)))
+        for _, _, _, sent, ctx_terms in chosen:
+            covered |= q_terms & (set(tokenize(sent)) | ctx_terms)
         if len(covered) / len(q_terms) < self.min_coverage:
             return Answer(IDK_MESSAGE, [], True, self.name)
 
         cits = citations_for(contexts)
-        used = sorted({ci for _, ci, _, _ in chosen})
+        used = sorted({ci for _, ci, _, _, _ in chosen})
         lines = ["Based on the documents you can access:"]
-        for _, ci, _, sent in sorted(chosen, key=lambda x: (x[1], x[2])):
+        for _, ci, _, sent, _ in sorted(chosen, key=lambda x: (x[1], x[2])):
             c = contexts[ci].chunk
             lines.append(f"- {sent} [{ci + 1}] ({c.title}, {c.date})")
         used_docs = {contexts[i].chunk.doc_id for i in used}

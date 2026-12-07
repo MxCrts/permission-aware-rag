@@ -107,6 +107,12 @@ class HybridIndex:
         index.save(d, fp)
         return index
 
+    def clear_query_cache(self) -> None:
+        self._encode_query.cache_clear()
+
+    def warmup(self) -> None:
+        self._encode_query("warmup")
+
     # ---------- search ----------
     def _encode_query_uncached(self, query: str) -> np.ndarray:
         return self.embedder.encode([query])[0]
@@ -134,10 +140,13 @@ class HybridIndex:
         pool = pool or self.settings.candidate_pool
         k = self.settings.rrf_k
 
-        dense = self.dense_scores(query, allowed)
-        dense_order = np.argsort(-dense)[:pool]
-        dense_rank = {int(allowed[j]): r for r, j in enumerate(dense_order)}
-        sim = {int(allowed[j]): float(dense[j]) for j in range(len(allowed))}
+        dense_rank: dict[int, int] = {}
+        sim: dict[int, float] = {int(i): 0.0 for i in allowed}
+        if mode in ("hybrid", "dense"):  # the BM25-only baseline never touches embeddings
+            dense = self.dense_scores(query, allowed)
+            dense_order = np.argsort(-dense)[:pool]
+            dense_rank = {int(allowed[j]): r for r, j in enumerate(dense_order)}
+            sim = {int(allowed[j]): float(dense[j]) for j in range(len(allowed))}
 
         bm25_rank: dict[int, int] = {}
         q_tokens = tokenize(query)

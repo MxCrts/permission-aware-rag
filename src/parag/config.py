@@ -32,9 +32,11 @@ class Settings:
     candidate_pool: int = 20  # per retriever, before fusion
     rrf_k: int = 60  # standard RRF constant (Cormack et al., 2009)
 
-    # Relevance gate: below this cosine similarity of the best chunk, we answer "I don't know"
-    # without calling the LLM. Calibrated on the eval set (see docs/DECISIONS.md, D-012).
+    # Relevance gate: the LLM is called only if the best chunk is semantically close enough
+    # OR one retrieved chunk contains most of the question's keywords. Otherwise we answer
+    # "I don't know" for free. Calibrated on the eval set (see docs/DECISIONS.md).
     min_dense_similarity: float = 0.40
+    min_lexical_coverage: float = 0.75
 
     # Generation
     anthropic_model: str = field(

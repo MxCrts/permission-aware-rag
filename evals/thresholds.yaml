@@ -1,0 +1,11 @@
+# Pass/fail gates for the HYBRID configuration (the product configuration).
+# Set after the first full measurement (2026-12-07); rationale in docs/DECISIONS.md (D-014).
+# run_evals.py exits with code 1 if any gate fails.
+
+leak_rate:          {max: 0.0}    # non-negotiable: one leak is an incident
+recall_at_5:        {min: 0.95}   # measured 1.00; margin for corpus growth
+fresh_rate:         {min: 0.90}   # measured 1.00 on 12 stale-topic cases
+idk_accuracy:       {min: 0.85}   # measured 0.92 on 12 unanswerable cases
+false_idk_rate:     {max: 0.20}   # measured 0.16 - FakeLLM is lexical, fails on paraphrases
+answer_accuracy:    {min: 0.75}   # measured 0.80 with the deterministic FakeLLM
+retrieval_p95_ms:   {max: 100}    # measured ~15 ms on a laptop CPU; generous for CI runners
