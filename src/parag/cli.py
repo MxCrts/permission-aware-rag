@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     from .llm import make_llm
     from .pipeline import Assistant, InactiveUserError, UnknownUserError
 
-    assistant = Assistant(settings, llm=make_llm(args.live, settings.anthropic_model))
+    assistant = Assistant(settings, llm=make_llm(args.live, settings.anthropic_model) if args.live else None)
     try:
         result = assistant.ask(args.user, args.question, mode=args.mode)
     except UnknownUserError:

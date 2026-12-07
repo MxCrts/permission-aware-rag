@@ -77,7 +77,7 @@ def create_app(assistant: Assistant | None = None, settings: Settings | None = N
             from .llm import make_llm
 
             live = os.environ.get("PARAG_LIVE") == "1" and bool(os.environ.get("ANTHROPIC_API_KEY"))
-            state["assistant"] = Assistant(settings, llm=make_llm(live, settings.anthropic_model))
+            state["assistant"] = Assistant(settings, llm=make_llm(live, settings.anthropic_model) if live else None)
         return state["assistant"]
 
     app = FastAPI(title="Permission-aware RAG", version="0.1.0")

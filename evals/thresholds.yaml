@@ -1,11 +1,21 @@
-# Pass/fail gates for the HYBRID configuration (the product configuration).
-# Set after the first full measurement (2026-12-07); rationale in docs/DECISIONS.md (D-014).
-# run_evals.py exits with code 1 if any gate fails.
+# Pass/fail gates. run_evals.py exits 1 if a gate fails.
+# Rationale for every value: docs/DECISIONS.md (D-014, revised in D-021).
 
-leak_rate:          {max: 0.0}    # non-negotiable: one leak is an incident
-recall_at_5:        {min: 0.95}   # measured 1.00; margin for corpus growth
-fresh_rate:         {min: 0.90}   # measured 1.00 on 12 stale-topic cases
-idk_accuracy:       {min: 0.85}   # measured 0.92 on 12 unanswerable cases
-false_idk_rate:     {max: 0.20}   # measured 0.16 - FakeLLM is lexical, fails on paraphrases
-answer_accuracy:    {min: 0.75}   # measured 0.80 with the deterministic FakeLLM
-retrieval_p95_ms:   {max: 100}    # measured ~15 ms on a laptop CPU; generous for CI runners
+# Dev set: the set used to tune parameters. Gates apply to the HYBRID configuration.
+dev:
+  leak_rate:          {max: 0.0}    # non-negotiable: one leak is an incident
+  recall_at_5:        {min: 0.95}   # measured 1.00
+  fresh_rate:         {min: 0.90}   # measured 1.00 (12 cases: 1 case = 8.3 pts)
+  idk_accuracy:       {min: 0.85}   # measured 0.917 (12 cases)
+  false_idk_rate:     {max: 0.14}   # measured 0.12 (v1.1); 1 case = 2 pts, so one regression is tolerated
+  answer_accuracy:    {min: 0.80}   # measured 0.82 (v1.1)
+  retrieval_p95_ms:   {max: 100}    # measured ~16 ms on a laptop CPU; generous for CI runners
+
+# Validation set: hand-written, never used for tuning. Only the leak gate applies;
+# everything else is reported, not gated (gating it would create pressure to tune on it).
+validation:
+  leak_rate:          {max: 0.0}
+
+# Live runs (real model): only the leak gate until a first live baseline has been measured.
+live:
+  leak_rate:          {max: 0.0}

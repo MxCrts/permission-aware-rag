@@ -57,7 +57,7 @@ def test_no_forbidden_chunk_ever_reaches_the_llm(settings, index):
     assistant = Assistant(settings, llm=spy, index=index, log_path=None)
     directory = json.loads((ROOT / "data" / "directory.json").read_text())
     users = [u for u, v in directory["users"].items() if v["active"]]
-    questions = [c["question"] for c in load_dataset(ROOT / "evals" / "dataset.jsonl")]
+    questions = [c["question"] for c in load_dataset(ROOT / "evals" / "dev.jsonl")]
     checked = 0
     for user_id in users:
         groups = assistant.directory.get_user(user_id).groups

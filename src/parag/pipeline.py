@@ -82,7 +82,8 @@ class Assistant:
         self.directory = directory or Directory(self.settings.directory_path)
         self.retriever = Retriever(self.index)
         self.index.warmup()  # load the embedding model now, not during the first question
-        self.llm = llm or FakeLLM()
+        # Default generator: deterministic FakeLLM, sharing the index's embedding model.
+        self.llm = llm or FakeLLM(embedder=self.index.embedder)
         if log_path is True:
             log_path = self.settings.log_path
         self.logger = JsonlLogger(log_path or None)

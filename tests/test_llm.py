@@ -65,18 +65,49 @@ def test_anthropic_llm_request_shape_without_network(monkeypatch):
     calls = {}
 
     class StubMessages:
+        def __init__(self, endpoint):
+            self.endpoint = endpoint
+
         def create(self, **kwargs):
-            calls.update(kwargs)
+            calls.clear()
+            calls.update(kwargs, endpoint=self.endpoint)
             block = types.SimpleNamespace(type="text", text="You can work remotely up to 3 days per week [1].")
-            return types.SimpleNamespace(stop_reason="end_turn", content=[block])
+            usage = types.SimpleNamespace(input_tokens=1000, output_tokens=100)
+            return types.SimpleNamespace(stop_reason="end_turn", content=[block], usage=usage)
 
     class StubClient:
         def __init__(self, *a, **k):
-            self.beta = types.SimpleNamespace(messages=StubMessages())
+            self.messages = StubMessages("messages")
+            self.beta = types.SimpleNamespace(messages=StubMessages("beta"))
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
     monkeypatch.setattr(anthropic, "Anthropic", StubClient)
-    ans = AnthropicLLM("claude-opus-5-5").generate("How many remote days?", CTX, [])
-    assert calls["model"] == "claude-opus-5-5" and calls["system"] == SYSTEM_PROMPT
+
+    llm = AnthropicLLM("claude-haiku-5-5")
+    ans = llm.generate("How many remote days?", CTX, [])
+    assert calls["model"] == "claude-haiku-5-5" and calls["system"] == SYSTEM_PROMPT
+    assert calls["endpoint"] == "messages" and "fallbacks" not in calls  # Haiku 5.5: no server-side fallback
     assert "<documents>" in calls["messages"][0]["content"]
     assert [c.doc_id for c in ans.citations] == ["hr-remote-work-2026"] and not ans.abstained
+    # 1000 in x $0.10/M + 100 out x $0.50/M
+    assert llm.usage_summary() == {"model": "claude-haiku-5-5", "calls": 1, "input_tokens": 1000,
+                                   "output_tokens": 100, "cost_usd": 0.00015}
+
+    AnthropicLLM("claude-opus-5-5").generate("How many remote days?", CTX, [])
+    assert calls["endpoint"] == "beta" and calls["fallbacks"] == "default"
+
+
+def test_default_live_model_is_haiku(monkeypatch):
+    from parag.config import Settings
+
+    monkeypatch.delenv("PARAG_ANTHROPIC_MODEL", raising=False)
+    assert Settings().anthropic_model == "claude-haiku-5-5"
+    monkeypatch.setenv("PARAG_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    assert Settings().anthropic_model == "claude-sonnet-5-5"
+
+
+def test_unknown_model_priced_conservatively():
+    from parag.llm import PRICING_PER_MTOK, price_for
+
+    (pin, pout), known = price_for("some-future-model")
+    assert not known and (pin, pout) == max(PRICING_PER_MTOK.values())

@@ -40,7 +40,7 @@ class Settings:
 
     # Generation
     anthropic_model: str = field(
-        default_factory=lambda: os.environ.get("PARAG_ANTHROPIC_MODEL", "").strip() or "claude-opus-5-5"
+        default_factory=lambda: os.environ.get("PARAG_ANTHROPIC_MODEL", "").strip() or "claude-haiku-5-5"
     )
     max_question_chars: int = 1000
 

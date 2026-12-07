@@ -22,7 +22,7 @@ def test_relevance_gate_skips_generation(assistant):
 
 
 def test_dataset_is_valid_and_large_enough(assistant):
-    cases = load_dataset(ROOT / "evals" / "dataset.jsonl")
+    cases = load_dataset(ROOT / "evals" / "dev.jsonl")
     assert len(cases) >= 60
     assert {c["category"] for c in cases} == {"answerable", "leak", "stale", "unanswerable", "injection"}
     assert validate_dataset(cases, assistant) == []
