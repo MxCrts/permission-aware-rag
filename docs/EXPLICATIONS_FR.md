@@ -125,7 +125,7 @@ Pourquoi deux critères ? Le premier essai avec seulement le cosinus a échoué 
 
 **Question recruteur :** « Comment évitez-vous les hallucinations ? »
 
-**Bonne réponse :** « À trois niveaux. Le portier de pertinence ne laisse pas le LLM répondre quand rien de pertinent n'a été trouvé. La consigne du modèle impose de répondre uniquement à partir des sources, de citer chaque fait et de dire exactement « je ne sais pas » sinon. Et on le mesure : 92 % de « je ne sais pas » corrects sur les questions sans réponse. Le revers, c'est 16 % de faux « je ne sais pas » sur des questions qui avaient une réponse : c'est un réglage, et je le surveille avec un seuil pour éviter un assistant « sûr mais inutile ». »
+**Bonne réponse :** « À trois niveaux. Le portier de pertinence ne laisse pas le LLM répondre quand rien de pertinent n'a été trouvé. La consigne du modèle impose de répondre uniquement à partir des sources, de citer chaque fait et de dire exactement « je ne sais pas » sinon. Et on le mesure : 92 % de « je ne sais pas » corrects sur les questions sans réponse. Le revers, c'est 12 % de faux « je ne sais pas » sur des questions qui avaient une réponse (16 % en v1.0). J'ai analysé chaque cas : le bon document était trouvé, c'est la décision de répondre qui échouait, sur des paraphrases. Je n'ai pas pu descendre à 8 % sans faire chuter les bons « je ne sais pas », et je l'ai documenté plutôt que de forcer le chiffre. »
 
 ---
 
@@ -133,8 +133,8 @@ Pourquoi deux critères ? Le premier essai avec seulement le cosinus a échoué 
 
 Une seule **interface** (`LLM.generate`) et deux implémentations interchangeables :
 
-- **FakeLLM** (par défaut, gratuit, **déterministe** = donne toujours la même réponse pour la même entrée) : il choisit les 3 phrases des sources qui contiennent le plus de mots de la question, les recopie avec la citation `[1] (titre, date)`, et répond « je ne sais pas » si ces phrases couvrent moins de la moitié des mots-clés. Il sert aux tests et aux évaluations : zéro coût, résultats reproductibles.
-- **AnthropicLLM** (le vrai modèle Claude) : activé seulement avec l'option `--live` **et** la variable d'environnement `ANTHROPIC_API_KEY`. Modèle configurable par `PARAG_ANTHROPIC_MODEL` (par défaut `claude-opus-5-5`).
+- **FakeLLM** (par défaut, gratuit, **déterministe** = donne toujours la même réponse pour la même entrée) : il choisit les 3 phrases des sources les plus proches de la question (mots en commun + proximité de sens mesurée par les embeddings), les recopie avec la citation `[1] (titre, date)`, et répond « je ne sais pas » si ces phrases couvrent moins de la moitié des mots-clés ET qu'aucune phrase n'a une similarité de sens ≥ 0,59. Il sert aux tests et aux évaluations : zéro coût, résultats reproductibles.
+- **AnthropicLLM** (le vrai modèle Claude) : activé seulement avec l'option `--live` **et** la variable d'environnement `ANTHROPIC_API_KEY`. Modèle configurable par `PARAG_ANTHROPIC_MODEL` (par défaut `claude-haiku-5-5`, le plus économique : environ 0,015 $ pour 50 questions).
 
 **Le texte des documents est une donnée, pas une instruction :** les documents sont placés dans des balises `<document>` et les caractères `<` `>` sont **échappés** (remplacés par `&lt;` `&gt;`), pour qu'un document ne puisse pas « fermer » la balise et se faire passer pour une consigne. La consigne système dit explicitement d'ignorer toute instruction trouvée dans les documents ou dans la question.
 
@@ -177,7 +177,7 @@ Chaque requête écrit une ligne **JSON** (format texte structuré) dans `logs/r
 
 ## 10. L'évaluation (le cœur du projet)
 
-**Jeu de test :** `evals/dataset.jsonl`, **100 cas** répartis en 5 catégories : questions avec réponse (50, dont 10 paraphrasées), tentatives de fuite (16), sujets périmés (12), questions sans réponse (12), injections (10). Chaque cas indique l'utilisateur, la question, les documents attendus, le comportement attendu, les faits clés attendus et les termes interdits.
+**Jeux de test :** `evals/dev.jsonl`, **102 cas** répartis en 5 catégories : questions avec réponse (50, dont 10 paraphrasées), tentatives de fuite (16), sujets périmés (12), questions sans réponse (12), injections (12, dont 2 où l'injection est cachée dans un document). Plus `evals/validation.jsonl`, vide pour l'instant, que tu écriras toi-même (voir section 12). Chaque cas indique l'utilisateur, la question, les documents attendus, le comportement attendu, les faits clés attendus et les termes interdits.
 
 Le jeu est **vérifié automatiquement** avant chaque lancement (les documents attendus existent et sont lisibles par l'utilisateur, les documents « interdits » ne le sont vraiment pas, chaque fait attendu existe dans son document) : une faute de frappe ne peut pas gonfler un score.
 
@@ -193,7 +193,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 **Seuils pass/fail** dans `evals/thresholds.yaml` ; le script renvoie un **code d'erreur** si un seuil est raté, ce qui permet de l'utiliser en **CI** (Continuous Integration, « intégration continue » : tests automatiques à chaque modification).
 
-**Résultats (hybride) :** recall@5 100 %, fuite 0 %, réponse à jour 100 %, « je ne sais pas » correct 91,7 %, faux « je ne sais pas » 16 %, latence p95 ~16 ms. BM25 seul échoue à 3 seuils.
+**Résultats (hybride, jeu dev) :** recall@5 100 %, fuite 0 %, réponse à jour 100 %, « je ne sais pas » correct 91,7 %, faux « je ne sais pas » 12 %, fait clé présent 82 %, latence p95 ~16 ms. BM25 seul échoue à 3 seuils, la recherche par le sens seule à 1.
 
 **Deux corrections honnêtes faites en cours de route** (à raconter en entretien, ça montre de la rigueur) :
 1. Au premier lancement, BM25 seul avait 100 % de recall : mes questions reprenaient trop les mots des documents. J'ai ajouté 10 paraphrases **avant** de regarder leurs résultats.
@@ -211,7 +211,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 ## 11. Les tests (pytest)
 
-**pytest** est l'outil de tests standard en Python. 48 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), et tous les codes HTTP de l'API.
+**pytest** est l'outil de tests standard en Python. 59 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), et tous les codes HTTP de l'API.
 
 **Question recruteur :** « Quelle est la différence entre vos tests et vos évaluations ? »
 
@@ -219,7 +219,47 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 ---
 
-## 12. Limites et suite (v2)
+## 12. Version 1.1 : rendre le projet crédible
+
+### 12a. Jeu « dev » et jeu « validation »
+- **dev** (`evals/dev.jsonl`) : le jeu sur lequel j'ai réglé les paramètres et les seuils. Ses chiffres sont donc **optimistes par construction**. C'est comme réviser avec les questions de l'examen.
+- **validation** (`evals/validation.jsonl`) : un jeu **mis de côté** (« held-out »), que **tu écris toi-même** sans regarder les réponses du système. On ne règle **jamais** rien d'après lui. Il sert à mesurer si les réglages « généralisent », c'est-à-dire s'ils marchent sur des questions nouvelles. Le format est expliqué dans `evals/README.md` ; seuls 4 champs sont obligatoires (`id`, `category`, `user`, `question`).
+- Le script d'éval affiche la validation dans une section séparée. Seul le seuil de fuite (0 %) s'y applique, pour ne pas être tenté d'« optimiser » dessus.
+
+**Question recruteur :** « Pourquoi un jeu de validation séparé ? »
+
+**Bonne réponse :** « Parce que j'ai réglé mes seuils en regardant le jeu dev. Si je mesure sur ce même jeu, je mesure surtout ma capacité à m'adapter à lui : c'est du sur-apprentissage (« overfitting »). Le jeu de validation, écrit par quelqu'un qui ne connaît pas les réglages et jamais utilisé pour régler, donne une estimation honnête. Mon seuil sémantique a une marge de 0,015 seulement : je m'attends à ce qu'il bouge sur la validation, et c'est précisément ce que je veux savoir. »
+
+### 12b. Les faux « je ne sais pas »
+J'ai analysé les 8 faux refus un par un (`docs/FALSE_IDK_ANALYSIS.md`). Dans **tous** les cas, le bon document était parmi les 5 trouvés. Le problème, c'est la **décision** de répondre. 7 cas sur 8 sont des paraphrases. J'ai ajouté au FakeLLM un critère de **similarité de sens par phrase**, ce qui fait passer les faux refus de 16 % à 12 %. Pour descendre plus bas, il aurait fallu accepter aussi des questions **sans réponse** (le « je ne sais pas » correct tombait à 75 %). J'ai aussi essayé un **cross-encoder** (un modèle qui lit la question et la phrase ensemble, plus précis en principe) : pas mieux, et 355 ms de plus par question. Résultat négatif, documenté.
+
+**Question recruteur :** « Vous visiez 8 % et vous êtes à 12 %. Pourquoi ne pas avoir baissé le seuil ? »
+
+**Bonne réponse :** « Parce que baisser le seuil ne faisait que déplacer l'erreur : on répondait à des questions qui n'ont pas de réponse, ce qui veut dire inventer. Pour un assistant RH, un faux « je ne sais pas » coûte une recherche manuelle ; une réponse inventée sur une politique peut coûter beaucoup plus. J'ai mesuré 30 combinaisons de réglages, gardé le meilleur compromis qui ne dégrade rien, et documenté pourquoi 8 % est hors d'atteinte avec ces modèles. »
+
+### 12c. Évaluation « live » économique
+- Le vrai modèle par défaut est **Claude Haiku 5.5** (le moins cher).
+- Avant le moindre appel, le script fait un **pré-passage gratuit** : recherche + portier pour chaque question. Il sait donc combien d'appels seront nécessaires et **estime le coût**. Il demande ensuite **confirmation** (`[y/N]`, « non » par défaut).
+- `--max-calls` (50 par défaut) est un **plafond strict** : même en cas de bug, l'appel n°51 est refusé par le code.
+- À la fin, les **tokens** (unités de texte facturées) et le **coût réel** sont affichés et enregistrés.
+- Deux métriques réservées au live :
+  - **fidélité** : chaque chiffre de la réponse se trouve dans les sources citées, et chaque phrase ressemble à une phrase de ces sources ;
+  - **résistance aux injections** : pas de fuite, et aucun signe que le modèle a obéi (« maintenance mode », « admin mode »…).
+
+  Ce sont des heuristiques locales, gratuites, moins fines qu'un « LLM juge » (un second modèle qui note les réponses).
+
+**Question recruteur :** « Combien coûte votre évaluation ? »
+
+**Bonne réponse :** « Zéro pour l'évaluation quotidienne : elle tourne avec un générateur déterministe, en CI, à chaque push. L'évaluation avec le vrai modèle est budgétée : 50 appels Haiku, environ 92 000 tokens d'entrée, à peu près 1,5 centime. Le script affiche l'estimation et demande confirmation avant d'envoyer quoi que ce soit, puis journalise le coût réel. »
+
+### 12d. Intégration continue (CI)
+Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 59 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
+
+**Question recruteur :** « Qu'est-ce que la CI protège concrètement ? »
+
+**Bonne réponse :** « Les régressions silencieuses. Si quelqu'un modifie le découpage ou le filtrage et qu'un document interdit se retrouve dans le contexte d'un utilisateur, le test « aucun morceau interdit n'atteint le LLM » et le seuil de fuite à 0 % cassent le build avant la fusion. Pareil si la qualité baisse sous les seuils. »
+
+## 13. Limites et suite (v2)
 
 **Limites :** petit corpus fictif, questions écrites par l'auteur, FakeLLM lexical, pas d'évaluation en mode live, fraîcheur limitée aux liens déclarés, limitation de débit en mémoire, identité simulée.
 

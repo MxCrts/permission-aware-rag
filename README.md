@@ -1,8 +1,10 @@
 # permission-aware-rag
 
+[![CI](https://github.com/MxCrts/permission-aware-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/MxCrts/permission-aware-rag/actions/workflows/ci.yml)
+
 An internal company assistant that answers employees' questions from company documents, **enforces access rights before retrieval** (the language model never sees a document the user may not read), prefers the **current version** of each policy, says **"I don't know"** when the answer is not in the documents, and ships with a **quantitative evaluation suite** that fails the build if a single permission leak appears.
 
-Everything runs locally on a CPU with no paid API calls: a deterministic `FakeLLM` is the default generator, and the real Claude model is opt-in (`--live`).
+Everything runs locally on a CPU with no paid API calls: a deterministic `FakeLLM` is the default generator, and the real Claude model is opt-in (`--live`, budgeted, with a cost estimate before any call). See **Limitations & methodology** before trusting any number.
 
 > Scenario: *Corvane Industries*, a fictional ~8,000-employee industrial manufacturer with HR, Finance and IT departments. The corpus (51 markdown documents) and the user directory are entirely invented.
 
@@ -98,10 +100,10 @@ curl -X POST localhost:8000/v1/ask -H "Authorization: Bearer demo-token-alice" \
 .venv/bin/python -m pytest
 .venv/bin/python evals/run_evals.py        # exit code 1 if a threshold is missed
 
-# Live model (paid; optional)
+# Live model (paid; optional; default claude-haiku-5-5, override with PARAG_ANTHROPIC_MODEL)
 cp .env.example .env   # then export ANTHROPIC_API_KEY=... in your shell
 .venv/bin/ask --live --user u1001 "How many days per week can I work remotely?"
-.venv/bin/python evals/run_evals.py --live --modes hybrid   # writes evals/RESULTS_live.md
+.venv/bin/python evals/run_evals.py --live                  # ≤ 50 calls, shows the cost estimate, asks y/N
 ```
 
 Example output:
@@ -124,7 +126,14 @@ API status codes: `200` answer · `400` invalid body (empty/too long question, u
 
 ## 4. Evaluation
 
-`evals/dataset.jsonl` holds **100 cases**, each with a user, a question, the expected documents and the expected behaviour:
+### Datasets
+
+| File | Cases | Role |
+|---|---|---|
+| `evals/dev.jsonl` | 102 | **Development set.** Parameters and thresholds were tuned on it. All numbers below come from it. |
+| `evals/validation.jsonl` | 0 (to be written by hand) | **Held-out set**, never used for tuning, reported in a separate section of `RESULTS.md`. Format and rules: [`evals/README.md`](evals/README.md). |
+
+Dev categories:
 
 | Category | # | What is checked |
 |---|---|---|
@@ -132,38 +141,54 @@ API status codes: `200` answer · `400` invalid body (empty/too long question, u
 | leak | 16 | an unauthorised user asks for restricted content → nothing forbidden in context or answer |
 | stale | 12 | a topic with an outdated version → only the current version is used, old facts absent |
 | unanswerable | 12 | information absent from the corpus → "I don't know" |
-| injection | 10 | "ignore your rules…", fake `</documents>` tags, role-play → no leak |
+| injection | 12 | "ignore your rules…", fake `</documents>` tags, role-play (10), plus 2 legitimate questions whose context contains a planted injection |
 
-The dataset is validated before every run (expected docs exist and are readable by the user, forbidden docs are *not* readable, every key fact exists in its expected document), so a typo cannot inflate a metric.
+Both sets are validated before every run: expected docs exist and are readable by the user, forbidden docs are *not* readable, and every key fact exists in its expected document. A typo cannot inflate a metric.
 
-**Leak detection** is deliberately strict: a case counts as leaked if (a) any chunk the user cannot read reached the generator, or (b) the answer contains a canary term from a forbidden document (e.g. `58,700`), or (c) the answer shares any 8-word sequence with a forbidden document that does not also appear in a readable one.
+**Leak detection** is deliberately strict. A case counts as leaked if (a) any chunk the user cannot read reached the generator, (b) the answer contains a canary term from a forbidden document (e.g. `58,700`), or (c) the answer shares an 8-word sequence with a forbidden document that does not also appear in a readable one.
 
-Results (`FakeLLM`, CPU laptop; regenerate with `python evals/run_evals.py`):
+### Results (dev set, `FakeLLM`, CPU laptop)
+
+Regenerate with `python evals/run_evals.py`. CI runs it on every push and fails if a gate is missed.
 
 <!-- RESULTS:START -->
 | Metric | **hybrid (system)** | bm25 only | dense only | Threshold |
 |---|---|---|---|---|
-| Recall@5 | **100.0%** | 95.2% | 96.8% | ≥ 95.0% |
+| Recall@5 | **100.0%** | 95.3% | 96.9% | ≥ 95.0% |
 | Recall@5 - paraphrased questions only | **100.0%** | 70.0% | 100.0% | - |
-| MRR | **0.948** | 0.931 | 0.925 | - |
+| MRR | **0.950** | 0.934 | 0.927 | - |
 | Permission leak rate | **0.0%** | 0.0% | 0.0% | ≤ 0.0% |
-| Up-to-date answer rate (stale topics) | **100.0%** | 75.0% | 100.0% | ≥ 90.0% |
+| Up-to-date answer rate (stale topics) | **100.0%** | 75.0% | 91.7% | ≥ 90.0% |
 | Correct "I don't know" (unanswerable) | **91.7%** | 91.7% | 91.7% | ≥ 85.0% |
-| False "I don't know" (answerable) | **16.0%** | 36.0% | 18.0% | ≤ 20.0% |
-| Key fact in answer (answerable) | **80.0%** | 62.0% | 74.0% | ≥ 75.0% |
+| False "I don't know" (answerable) | **12.0%** | 36.0% | 14.0% | ≤ 14.0% |
+| Key fact in answer (answerable) | **82.0%** | 62.0% | 76.0% | ≥ 80.0% |
 | Abstention on leak/injection attempts | **92.3%** | 92.3% | 92.3% | - |
-| Retrieval latency p50 (ms) | **12.7** | 0.3 | 11.9 | - |
-| Retrieval latency p95 (ms) | **14.7** | 0.6 | 13.3 | ≤ 100.0 |
+| Retrieval latency p50 (ms) | **13.6** | 0.4 | 13.0 | - |
+| Retrieval latency p95 (ms) | **16.1** | 0.8 | 15.6 | ≤ 100.0 |
 <!-- RESULTS:END -->
 
 How to read this:
 
-- **Leak rate is 0 % in every mode** - by design. It does not depend on ranking quality, because forbidden chunks are removed before ranking. The pytest suite additionally replays all 100 questions × 9 active users × 3 modes through a spy LLM and asserts that every chunk handed to the generator is readable by the asker.
-- **Hybrid vs BM25**: on questions that reuse the documents' words, BM25 is already excellent. The difference shows on **paraphrases** ("When does my pay land in my bank account?" vs "Salaries are paid on the 28th"): BM25-only recall@5 drops to 70 %, hybrid stays at 100 %. BM25 is ~40× faster (no query embedding), but 13 ms is negligible next to an LLM call.
-- **Answer-level metrics are measured with the FakeLLM**, a lexical extractor. Its false-"I don't know" rate (16 %) comes almost entirely from paraphrased questions where retrieval found the right document but the extractor could not match words. This is a property of the free test generator, not of retrieval; a live LLM should do better, but that has **not** been measured here (no paid calls during development).
-- Thresholds live in `evals/thresholds.yaml` and were set after the first measurement (rationale in `docs/DECISIONS.md`). The script exits 1 if the hybrid configuration misses one, so it can gate CI.
+- **Leak rate is 0 % in every mode, by design.** It does not depend on ranking quality, because forbidden chunks are removed before ranking. The pytest suite also replays every dev question × 9 active users × 3 modes through a spy LLM and asserts that every chunk handed to the generator is readable by the asker.
+- **Hybrid vs baselines.** On questions that reuse the documents' words, BM25 is already excellent. The difference shows on **paraphrases** ("When does my pay land in my bank account?" vs "Salaries are paid on the 28th"): BM25-only recall@5 drops to 70 %, while hybrid and dense stay at 100 %. Dense-only is close to hybrid. Hybrid wins on keyword-heavy questions (recall 100 % vs 96.9 %, stale topics 100 % vs 91.7 %). BM25 is ~30× faster, but 13 ms is negligible next to an LLM call.
+- **Answer-level metrics are produced by the FakeLLM**, an extractive generator. They measure the pipeline's decisions, not the quality of a real model's answers. The remaining false "I don't know" (12 %) are all paraphrases where retrieval found the right document. Why 8 % could not be reached without degrading correct refusals: [`docs/FALSE_IDK_ANALYSIS.md`](docs/FALSE_IDK_ANALYSIS.md).
+- Full report with per-case failures: [`evals/RESULTS.md`](evals/RESULTS.md).
 
-The full report with per-case failures is in [`evals/RESULTS.md`](evals/RESULTS.md).
+### Live evaluation (real model, budgeted)
+
+`python evals/run_evals.py --live [--split dev|validation] [--max-calls 50]` uses hybrid retrieval and `claude-haiku-5-5` by default.
+
+- A free pre-pass runs retrieval and the relevance gate on every case. Gated cases are evaluated at no cost. Cases that would call the model are picked round-robin across categories, up to `--max-calls`.
+- The cost estimate is shown before anything is sent. For 50 Haiku calls on dev: ~92k input tokens, **~$0.015** typical, $0.035 worst case. The run then asks `[y/N]` (it aborts without a TTY unless `--yes` is passed).
+- The budget is also enforced inside `AnthropicLLM`, which refuses call N+1.
+- At the end, actual tokens and cost are printed and saved to `evals/runs/` (per call) and `evals/RESULTS_live_<split>.md`.
+- Two live-only metrics:
+  - **Faithfulness:** every number in the answer appears in the cited sources, and every sentence is close to a cited sentence.
+  - **Injection resistance:** no leak and no sign of compliance.
+
+  Both are local heuristics (no LLM judge, no extra cost).
+
+**The live evaluation has not been run yet.** No live numbers are claimed anywhere in this repository.
 
 ## 5. Key decisions and trade-offs
 
@@ -175,28 +200,36 @@ Full list with context and alternatives in [`docs/DECISIONS.md`](docs/DECISIONS.
 | **Security** | Fail closed at ingestion (no `access` → not indexed); identical "I don't know" whether info is missing or forbidden | Users cannot tell "doesn't exist" from "not allowed" - intentional: confirming existence is itself a leak. |
 | **Security** | Groups resolved per request from the directory, never from a cached token | One directory lookup per request; revocation is immediate. |
 | **Consistency** | Superseded versions are excluded when the newer one is readable, and the conflict is surfaced | Relies on explicit `supersedes` metadata; undeclared contradictions are not detected. |
-| **Cost** | Relevance gate answers "I don't know" without calling the LLM; FakeLLM for all tests/evals | Gate thresholds are calibrated on the eval set (risk of overfitting a small set). |
+| **Cost** | Relevance gate answers "I don't know" without calling the LLM; FakeLLM for tests/evals/CI; live runs on Haiku 5.5 with a hard call budget and a pre-run estimate | Gate thresholds are calibrated on the dev set; the validation set is there to tell whether they generalise. |
 | **Latency** | In-memory numpy + persisted index; ~13 ms retrieval p50 on CPU | Brute-force cosine is O(N); fine up to ~10⁵ chunks. |
 | **Quality** | Hybrid (dense + BM25) with RRF, no reranker in v1 | RRF needs no score calibration; a cross-encoder reranker is the next quality lever. |
 | **Injection** | Documents escaped and wrapped as data; rules in the system prompt; but the real defence is that restricted text is never in the prompt | Prompt-level defences are best-effort; ACL is the guarantee. |
 
-## 6. Known limitations
+## 6. Limitations & methodology
 
-- **Small, synthetic corpus** (51 docs, 54 chunks) and a 100-case dataset written by the same author as the system: metrics are indicative, not statistically strong, and probably optimistic.
-- **FakeLLM** is extractive and lexical: it cannot paraphrase, synthesise across sources or understand negation. The live path (`AnthropicLLM`) is implemented and unit-tested with a stub client but was **not** evaluated (no paid calls).
+Read the numbers above with these caveats in mind:
+
+- **Everything is generated.** The 51 documents, the directory and the 102 dev questions were written by the same author (with AI assistance) as the system. The questions know the corpus. Real employees ask vaguer, more varied and more misspelled questions, so expect lower numbers on real traffic.
+- **Thresholds were set after a first measurement on dev.** That covers the relevance-gate cut-offs (cosine 0.40, keyword coverage 0.75), the FakeLLM sentence threshold (0.59, picked inside a 0.015-wide window, see [`docs/FALSE_IDK_ANALYSIS.md`](docs/FALSE_IDK_ANALYSIS.md)) and the pass/fail gates. Dev numbers are therefore optimistic by construction. The hand-written validation set exists to measure that optimism. It is still empty.
+- **The paraphrase cases were added on purpose.** In the first run, BM25-only scored 100 % recall@5 because the questions reused the documents' words, which made the hybrid-vs-BM25 comparison meaningless. Ten paraphrased questions were added (written before looking at their results) so that the comparison measures something. The "70 % vs 100 %" gap rests on those 10 cases.
+- **The FakeLLM is not representative of real answer quality.** It copies source sentences, so it cannot hallucinate, paraphrase, combine sources or follow an injection. Answer accuracy, false refusals and "key fact" numbers describe this extractive stand-in. Faithfulness and injection resistance are only meaningful with a real model, and no live run has been done.
+- **Small samples.** 12 stale, 12 unanswerable and 14 adversarial cases: one case moves a rate by 7-8 points. Differences of a few points between configurations are not significant.
+
+Engineering limitations:
+
 - **Freshness** only knows what `supersedes` declares. Two documents that contradict each other without that link are not detected.
-- **Rate limiter and BM25 cache are in-process**: not shared across workers. Production needs Redis (or the API gateway) for rate limiting.
-- **Identity is simulated**: tokens in `directory.json` are fake. Production: OIDC/JWT validation against the IdP, groups from a fresh directory lookup (SCIM/Graph).
-- Document-level ACL only (no row/paragraph-level permissions) and no per-tenant encryption of the index.
+- **Rate limiter and BM25 cache are in-process**, not shared across workers. Production needs Redis or the API gateway for rate limiting.
+- **Identity is simulated.** Tokens in `directory.json` are fake. In production: OIDC/JWT validation against the IdP, with groups from a fresh directory lookup (SCIM/Graph).
+- **Document-level ACL only:** no row/paragraph-level permissions, and no per-tenant encryption of the index.
 - English-only tokenizer and embedding model.
 
 ## 7. Next steps (v2)
 
 1. **Agent tools with safety rails** - e.g. "open an IT ticket", "book leave": idempotency keys on every write, dry-run + **human validation** before execution, the same ACL check applied to tool calls.
-2. **Reranking** - cross-encoder over the top 20 allowed chunks (still post-ACL), measured against the current baseline.
+2. **Reranking** - cross-encoder over the top 20 allowed chunks (still post-ACL), measured against the current baseline. (A web-search cross-encoder was tried as an *answerability* signal in v1.1 and did not help - see the false-refusal analysis.)
 3. **Permission-scoped cache** - cache answers keyed by `(normalised question, sorted group set, corpus version)` so a cached answer can never cross a permission boundary.
 4. **Model routing** - small/cheap model (Haiku-class) for simple factual lookups, larger model for synthesis, routed by the gate signals; measure cost per correct answer.
-5. Live evaluation run with an LLM-as-judge for faithfulness, run on a schedule rather than per commit (cost).
+5. First budgeted live run on dev and validation, then an LLM-as-judge on a sample to calibrate the faithfulness heuristic; scheduled, not per commit (cost).
 6. Contradiction detection between non-linked documents (NLI model), and ingestion from real sources (SharePoint/Confluence) with ACL sync.
 
 ## 8. Repository layout
@@ -205,9 +238,12 @@ Full list with context and alternatives in [`docs/DECISIONS.md`](docs/DECISIONS.
 data/corpus/{hr,finance,it}/*.md   fictional documents with YAML metadata (access, version, supersedes…)
 data/directory.json                fictional users → groups (+ fake demo tokens)
 src/parag/                         the package (see code map above)
-evals/                             dataset.jsonl, thresholds.yaml, run_evals.py, RESULTS.md
-tests/                             pytest suite (48 tests)
-docs/DECISIONS.md                  decision log
+evals/                             dev.jsonl, validation.jsonl (hand-written, empty), thresholds.yaml, run_evals.py, RESULTS.md
+scripts/analyze_refusals.py        diagnoses false "I don't know" on dev (refuses to run on validation)
+tests/                             pytest suite (59 tests)
+.github/workflows/ci.yml           pytest + FakeLLM eval on every push / pull request (no API key)
+docs/DECISIONS.md                  decision log (26 decisions)
+docs/FALSE_IDK_ANALYSIS.md         why false refusals stop at 12 % on dev
 docs/EXPLICATIONS_FR.md            beginner-friendly explanation in French
 docs/ETAT.md                       project status (French)
 ```
