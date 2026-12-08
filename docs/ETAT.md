@@ -35,7 +35,7 @@
 - **numéros de téléphone du corpus** remplacés par la plage réservée à la fiction (ARCEP `01 99 00 xx xx`) ;
 - **rapports live re-calculables hors ligne** (`scripts/rescore_live.py`) ; tous les chiffres du README viennent de `evals/RESULTS*.md` ;
 - README réécrit pour les recruteurs (TL;DR, Quickstart en 3 commandes, résultats, méthodologie, limites, auteur) ;
-- actions GitHub mises à jour (Node 24 : checkout v7, setup-python v7, cache v6, upload-artifact v7).
+- actions GitHub mises à jour (Node 24 : checkout v7, setup-python v7, cache v6, upload-artifact v7) ; licence au format SPDX dans `pyproject.toml`.
 
 ## Ce qui est fait
 
@@ -122,6 +122,11 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 | Email perso / chemins locaux / téléphone | Aucun dans les fichiers ni l'historique. L'email d'auteur des commits a été remplacé par `63420990+MxCrts@users.noreply.github.com`. |
 | Logs, index, cache, réponses brutes live | Non versionnés (`logs/`, `data/index/`, `evals/runs/` ignorés, jamais commités). Les rapports `evals/RESULTS*.md` ne contiennent que des métriques et les questions en échec. |
 | Données du corpus | Fictives ; 3 numéros d'apparence réelle remplacés ; emails en `.example`. |
+
+**Vérifications finales :**
+- **Quickstart testé depuis un clone neuf de GitHub**, dans un dossier temporaire, avec caches pip et modèle vides : les 3 commandes du README donnent la bonne réponse, avec citation et avertissement de version, en ~2 min 50 s (téléchargements compris). Test fait avec Python 3.12 (le `python3` de cette machine est un 3.14 sans module `venv`).
+- **CI verte** sur les 2 jobs (`secret-scan`, `test-and-eval`), sans avertissement Node 20. Avertissement setuptools sur `project.license` corrigé (format SPDX `license = "MIT"`).
+- Éval gratuite : seuils dev passés ; validation : fuite 0 %.
 
 **Reste visible volontairement :** ton nom (LICENSE, README, ETAT), tes liens LinkedIn et portfolio, le compte `MxCrts`.
 
