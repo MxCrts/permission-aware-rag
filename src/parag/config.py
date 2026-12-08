@@ -37,6 +37,12 @@ class Settings:
     # "I don't know" for free. Calibrated on the eval set (see docs/DECISIONS.md).
     min_dense_similarity: float = 0.40
     min_lexical_coverage: float = 0.75
+    # Live mode (real LLM): the gate is only a cost / off-topic pre-filter, the model decides whether the
+    # sources answer the question. Chosen on the dev set with scripts/live_gate_sweep.py (D-029).
+    # 0.20 = loose off-topic filter, >= 0.10 below the lowest-scoring answerable dev question (0.309),
+    # deliberately NOT at the knee of the dev curve (0.30), which would be fitted to these 103 cases.
+    live_min_dense_similarity: float = 0.20
+    live_min_lexical_coverage: float = 0.75
 
     # Generation
     anthropic_model: str = field(

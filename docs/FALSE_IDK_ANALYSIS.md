@@ -1,5 +1,7 @@
 # False "I don't know" - analysis on the dev set (v1.1)
 
+> **Superseded in v1.2 (D-029, D-030).** The validation set showed that the 0.59 threshold chosen here did not generalise (FakeLLM: 12 % false refusals on dev, 27.3 % on validation). The threshold was removed, and in live mode answerability is now decided by the LLM behind a loose gate. Live dev: 0 % false refusals; live validation: 9.1 %. See [`LIVE_ANALYSIS.md`](LIVE_ANALYSIS.md). This page is kept as the record of the v1.1 reasoning.
+
 **Question:** in v1.0, 8 of the 50 answerable dev cases (16 %) were answered "I don't know". Can the relevance filter be adjusted to reach **≤ 8 %** without degrading the leak rate (0 %) or the correct-"I don't know" rate (≥ 85 %)?
 
 **Answer:** no, not with the current models. The best non-degrading setting brings false refusals to **12 %** (6/50). The rest of this page shows why. All numbers come from `scripts/analyze_refusals.py` on `evals/dev.jsonl`. The validation set was not used.

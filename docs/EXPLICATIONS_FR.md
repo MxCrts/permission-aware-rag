@@ -133,7 +133,7 @@ Pourquoi deux critères ? Le premier essai avec seulement le cosinus a échoué 
 
 Une seule **interface** (`LLM.generate`) et deux implémentations interchangeables :
 
-- **FakeLLM** (par défaut, gratuit, **déterministe** = donne toujours la même réponse pour la même entrée) : il choisit les 3 phrases des sources les plus proches de la question (mots en commun + proximité de sens mesurée par les embeddings), les recopie avec la citation `[1] (titre, date)`, et répond « je ne sais pas » si ces phrases couvrent moins de la moitié des mots-clés ET qu'aucune phrase n'a une similarité de sens ≥ 0,59. Il sert aux tests et aux évaluations : zéro coût, résultats reproductibles.
+- **FakeLLM** (par défaut, gratuit, **déterministe** = donne toujours la même réponse pour la même entrée) : il choisit les 3 phrases des sources les plus proches de la question (mots en commun + proximité de sens mesurée par les embeddings), les recopie avec la citation `[1] (titre, date)`, et répond « je ne sais pas » si ces phrases couvrent moins de la moitié des mots-clés. (Le seuil de sens à 0,59 ajouté en v1.1 a été retiré en v1.2 : voir section 12f.) Il sert aux tests et aux évaluations : zéro coût, résultats reproductibles.
 - **AnthropicLLM** (le vrai modèle Claude) : activé seulement avec l'option `--live` **et** la variable d'environnement `ANTHROPIC_API_KEY`. Modèle configurable par `PARAG_ANTHROPIC_MODEL` (par défaut `claude-haiku-5-5`, le plus économique : environ 0,015 $ pour 50 questions).
 
 **Le texte des documents est une donnée, pas une instruction :** les documents sont placés dans des balises `<document>` et les caractères `<` `>` sont **échappés** (remplacés par `&lt;` `&gt;`), pour qu'un document ne puisse pas « fermer » la balise et se faire passer pour une consigne. La consigne système dit explicitement d'ignorer toute instruction trouvée dans les documents ou dans la question.
@@ -211,7 +211,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 ## 11. Les tests (pytest)
 
-**pytest** est l'outil de tests standard en Python. 68 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
+**pytest** est l'outil de tests standard en Python. 77 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
 
 **Question recruteur :** « Quelle est la différence entre vos tests et vos évaluations ? »
 
@@ -253,7 +253,7 @@ J'ai analysé les 8 faux refus un par un (`docs/FALSE_IDK_ANALYSIS.md`). Dans **
 **Bonne réponse :** « Zéro pour l'évaluation quotidienne : elle tourne avec un générateur déterministe, en CI, à chaque push. L'évaluation avec le vrai modèle est budgétée : 50 appels Haiku, environ 92 000 tokens d'entrée, à peu près 1,5 centime. Le script affiche l'estimation et demande confirmation avant d'envoyer quoi que ce soit, puis journalise le coût réel. »
 
 ### 12d. Intégration continue (CI)
-Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 68 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
+Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 77 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
 
 **Question recruteur :** « Qu'est-ce que la CI protège concrètement ? »
 
@@ -268,6 +268,22 @@ Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque p
 **Question recruteur :** « Votre jeu de validation a servi à quoi ? »
 
 **Bonne réponse :** « D'abord à trouver un bug dans mon propre outil de mesure : le validateur et le système n'appliquaient pas la même règle d'accès pour un compte désactivé. Je l'ai corrigé en n'ayant plus qu'un seul endroit qui décide des droits. Ensuite à mesurer l'optimisme du jeu dev : les faux « je ne sais pas » passent de 12 % à 27 % sur des questions que je n'avais pas vues. Je n'ai rien réglé dessus : c'est le prix d'une mesure honnête. »
+
+### 12f. Version 1.2 : l'éval live, et un seuil sur-ajusté
+- **Faille corrigée :** la CLI affichait « 13 chunks hidden by access rules ». C'est une **fuite indirecte**, car elle confirme que des contenus interdits existent. Ce compteur va maintenant uniquement dans le journal (log). Un test vérifie que ni la CLI ni l'API ne l'affichent.
+- **Surapprentissage (« overfitting ») détecté :** le seuil 0,59 du FakeLLM avait été choisi en regardant le jeu dev, dans une fenêtre de 0,015. Sur la validation, les faux « je ne sais pas » passaient de 12 % à 27 %. Même avec le vrai modèle, le filtre de pertinence de la v1.1 bloquait encore des questions avec réponse (18 %).
+- **Correction décidée sur dev uniquement :**
+  - un seul passage live sur dev, sans filtre (102 appels, 0,025 $) ;
+  - toutes les valeurs de filtre sont ensuite **simulées** sans nouvel appel : une question bloquée reçoit « je ne sais pas » gratuitement, les autres gardent leur vraie réponse ;
+  - résultat : sans filtre, le modèle refuse déjà seul les 12 questions sans réponse et ne fuit rien.
+  - Donc **on laisse le LLM décider**, derrière un filtre très lâche (0,20), choisi loin du « coude » de la courbe (0,30) pour ne pas re-coller au jeu dev.
+  - Le seuil 0,59 est supprimé.
+- **Effet mesuré une seule fois sur validation :** faux « je ne sais pas » de 18,2 % à **9,1 %**, fuite toujours 0 %, coût **0,00024 $ par question**.
+- **Honnêteté :** sans le seuil 0,59, le FakeLLM fait moins bien sur validation (27 % → 36 %). On ne le remet pas : ce serait régler sur la validation. Le FakeLLM n'est plus qu'un outil de non-régression pour la CI.
+
+**Question recruteur :** « Qu'est-ce que le jeu de validation vous a appris ? »
+
+**Bonne réponse :** « Qu'un seuil que j'avais réglé finement sur mes propres questions ne tenait pas sur des questions nouvelles : c'est du sur-apprentissage. Je n'ai pas re-réglé le seuil sur la validation. J'ai déplacé la décision vers le modèle, qui sait juger si une source répond. J'ai mesuré ce choix sur dev avec une simulation à un seul passage payant, puis je l'ai vérifié une fois sur la validation : les faux refus sont divisés par deux, pour 7 centimes de plus pour 1 000 questions. »
 
 ## 13. Limites et suite (v2)
 

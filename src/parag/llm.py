@@ -93,14 +93,15 @@ class FakeLLM(LLM):
     """Deterministic extractive 'LLM'.
 
     Sentence score = keyword overlap (+ semantic similarity to the question when an embedder is
-    given). Answers if the chosen sentences cover >= `min_coverage` of the question keywords OR
-    the best sentence is semantically close (>= `min_sentence_similarity`); else "I don't know".
+    given). Answers if the chosen sentences cover >= `min_coverage` of the question keywords, else "I don't know".
+    Semantic similarity only RANKS sentences. The optional `min_sentence_similarity` abstention criterion
+    (0.59 in v1.1) is off by default: it was fitted to the dev set and did not generalise (D-030).
     """
 
     name = "fake"
 
     def __init__(self, max_sentences: int = 3, min_coverage: float = 0.5, embedder=None,
-                 min_sentence_similarity: float = 0.59, semantic_weight: float = 4.0):
+                 min_sentence_similarity: float | None = None, semantic_weight: float = 4.0):
         self.max_sentences = max_sentences
         self.min_coverage = min_coverage
         self.embedder = embedder
@@ -141,7 +142,7 @@ class FakeLLM(LLM):
         scored = []  # (score, ctx, order, sentence, ctx terms)
         for (ci, order, sent, s_terms, ctx_terms), sim in zip(candidates, sims):
             body_matched = q_terms & s_terms
-            if not body_matched and sim < self.min_sentence_similarity:
+            if not body_matched and (self.min_sentence_similarity is None or sim < self.min_sentence_similarity):
                 continue
             matched = q_terms & (s_terms | ctx_terms)
             score = len(matched) + 0.5 * len(body_matched) - 0.15 * ci + self.semantic_weight * sim
@@ -154,7 +155,8 @@ class FakeLLM(LLM):
         covered: set[str] = set()
         for _, _, _, sent, ctx_terms in chosen:
             covered |= q_terms & (set(tokenize(sent)) | ctx_terms)
-        semantic_ok = max(sims) >= self.min_sentence_similarity if self.embedder is not None else False
+        semantic_ok = (self.embedder is not None and self.min_sentence_similarity is not None
+                       and max(sims) >= self.min_sentence_similarity)
         if len(covered) / len(q_terms) < self.min_coverage and not semantic_ok:
             return Answer(IDK_MESSAGE, [], True, self.name)
 

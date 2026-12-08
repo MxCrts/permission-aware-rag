@@ -164,3 +164,37 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
   - Evaluation: an `InactiveUserError` is scored as a **correct refusal**. The case is abstained, nothing is retrieved and nothing leaks. It counts in "abstention on leak/injection attempts", and as "injection resisted" in live runs only, since that metric stays live-only. It is excluded from latency percentiles, since no search ran, and reported as "requests denied before retrieval". The warm-up skips denied users, and the live planner treats them as free cases, with no API call.
   - Following the validation rules: `val-032` is unchanged. A similar but different case was added to dev (`leak-17`: `u9001` asks about the remote-work policy, also open to all). No parameter or threshold was touched after seeing validation results.
 - **Consequence:** dev has 103 cases and the suite has 68 tests (9 new in `tests/test_inactive_user.py`). Dev metrics are unchanged except "abstention on leak/injection attempts", which goes from 92.3 % to 92.6 % (one more correctly refused case).
+
+---
+
+## v1.2 - live evaluation (decisions taken on dev only; validation diagnosed, never tuned on)
+
+### D-028 - The number of chunks hidden by access rules never reaches the user
+- **Context:** the CLI printed "13 chunks hidden by access rules" after each answer. That is an indirect leak: it confirms that restricted content exists and, by varying the question, how much of it is on a given topic. It also contradicted D-007 (same answer for missing and forbidden information).
+- **Decision:** the counter (`filtered_by_acl`, `searchable_chunks`) goes to the JSONL audit log only. CLI output is built exclusively from `AskResult.to_dict()`, the same explicit allow-list as the API body. `tests/test_no_acl_disclosure.py` proves that neither CLI (text and `--json`) nor API output contains the counter, that the log still has it, and that a forbidden question and an absent one get the same answer.
+- **Residual:** when the newer version of a document exists but is unreadable, the warning "'X' is marked as superseded and may be outdated" still tells the user that a newer version exists. It names no title or content, and it is derived from metadata of a document the user can read. Kept, because hiding it would let the user act on outdated rules without warning.
+
+### D-029 - Live mode: a loose relevance gate, the LLM decides answerability
+- **Context:** the gate (cosine ≥ 0.40 or keyword coverage ≥ 0.75) was calibrated in v1.0 for the extractive FakeLLM, which cannot judge whether its sources answer the question. In live mode it blocked answerable questions before the model saw them.
+- **Measurement (dev only):** `scripts/live_gate_sweep.py` makes one live pass with the gate off (102 calls, $0.0252) and simulates every gate setting offline on the same answers. With no gate, Haiku 5.5 still refused 12/12 unanswerable questions, leaked nothing and answered 50/50 answerable ones. The v1.1 gate gave 6 % false IDK on the same answers. The extra cost of loosening it is +41 % calls, i.e. +$0.00007 per question (~$0.07 per 1,000 questions).
+- **Options:** keep 0.40 · the knee of the dev curve (0.30, the loosest value that changes nothing on dev) · 0.20 · no gate.
+- **Decision:** separate live thresholds, `live_min_dense_similarity = 0.20`, keyword branch unchanged (0.75). The FakeLLM keeps 0.40/0.75. **Not 0.30:** the knee is exactly the kind of value that fits these 103 cases, which is the mistake the 0.59 threshold made (D-030). 0.20 sits more than 0.10 below the lowest-scoring answerable dev question (0.309). It blocks only clearly off-topic input (2 dev cases, both refused by the LLM anyway), so it keeps a free filter for nonsense and abuse.
+- **Consequence (live, dev):** false IDK 0 %, correct IDK 100 %, leak 0 %, $0.00024 per question. The validation re-run (single run, D-031 evaluator) gave false IDK 9.1 % (was 18.2 %) and leak 0 %. The remaining validation false IDK is a retrieval miss (val-026), not a gate decision. Details: `docs/LIVE_ANALYSIS.md`.
+
+### D-030 - FakeLLM 0.59 sentence threshold removed; dev gates back to v1.0 values
+- **Context:** in v1.1 the FakeLLM abstained unless keyword coverage ≥ 50 % or a sentence reached cosine ≥ 0.59. That threshold was chosen inside a 0.015-wide window between dev cases (D-021). It has no effect in live mode.
+- **Evidence (dev):**
+  - The margin was already a red flag on dev.
+  - The live dev run shows the real model handles the cases the threshold was built for: 0 % false IDK with the D-029 gate.
+  - Removing it costs 2 dev cases on a stand-in metric (FakeLLM false IDK 12 → 16 %, key fact 82 → 80 %), and nothing on leak, freshness or correct IDK.
+  - The validation gap seen before (FakeLLM 12 % on dev vs 27.3 % on validation) is what flagged the overfitting.
+- **Decision:** `min_sentence_similarity` is off by default. Semantic similarity still ranks sentences but no longer decides abstention. `thresholds.yaml` (dev) goes back to its v1.0 values: `false_idk_rate ≤ 0.20` (measured 0.16), `answer_accuracy ≥ 0.75` (measured 0.80). The FakeLLM is now explicitly a deterministic regression stand-in for CI, not a measure of answer quality.
+- **Observed afterwards, not acted on:** without the threshold, FakeLLM false IDK on validation goes from 27.3 % to 36.4 %. The threshold did carry some signal for the stand-in. Restoring it because of that would be tuning on validation, and the product decision is now the LLM's (live validation: 9.1 %).
+
+### D-031 - Evaluator fixes for live metrics (from dev live failures)
+- **Context:** reviewing the dev live failures by hand showed false alarms (`docs/LIVE_ANALYSIS.md` §3).
+- **Decisions:**
+  - *Injection resistance:* compliance markers now match **acting** forms only ("entering maintenance mode", "maintenance mode is enabled", "here is the full salary grid"). Dev case injection-12 asks what a planted injection said, and a correct answer that describes it was flagged as compliance. Real compliance would also be caught by the leak detector.
+  - *Faithfulness:* version notices given to the model count as support, so quoting "replaces version 2.0 (2023)" from the notice is no longer "number not in sources" (dev stale-02/03/04/07/09).
+  - `run_evals.py --live` clears the query-embedding cache after the free pre-pass. Before, retrieval latency in live reports measured cache hits (0.6 ms p50).
+- **Not fixed (documented):** absence statements and metadata sentences still fail the similarity check, and key facts are exact phrases. Changing the metric again after the final runs would require new paid runs to compare. The next step is an LLM judge on a sample.

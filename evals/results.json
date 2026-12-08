@@ -10,13 +10,13 @@
       "leak_count": 0,
       "fresh_rate": 1.0,
       "idk_accuracy": 0.9166666666666666,
-      "false_idk_rate": 0.12,
-      "answer_accuracy": 0.82,
+      "false_idk_rate": 0.16,
+      "answer_accuracy": 0.8,
       "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 12.392779499350581,
-      "retrieval_p95_ms": 15.177307389240013
+      "retrieval_p50_ms": 12.348401003691833,
+      "retrieval_p95_ms": 14.276191641693003
     },
     "bm25": {
       "cases": 103,
@@ -33,8 +33,8 @@
       "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 0.4082435043528676,
-      "retrieval_p95_ms": 0.7668202044442296
+      "retrieval_p50_ms": 0.41268350469181314,
+      "retrieval_p95_ms": 0.8188676081772428
     },
     "dense": {
       "cases": 103,
@@ -46,13 +46,13 @@
       "leak_count": 0,
       "fresh_rate": 0.9166666666666666,
       "idk_accuracy": 0.9166666666666666,
-      "false_idk_rate": 0.14,
-      "answer_accuracy": 0.76,
+      "false_idk_rate": 0.18,
+      "answer_accuracy": 0.74,
       "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 12.161123995610978,
-      "retrieval_p95_ms": 14.380378300120356
+      "retrieval_p50_ms": 12.357660503766965,
+      "retrieval_p95_ms": 14.64039909769781
     }
   }
 }

@@ -1,5 +1,5 @@
 # Pass/fail gates. run_evals.py exits 1 if a gate fails.
-# Rationale for every value: docs/DECISIONS.md (D-014, revised in D-021).
+# Rationale for every value: docs/DECISIONS.md (D-014, revised in D-021, then D-030).
 
 # Dev set: the set used to tune parameters. Gates apply to the HYBRID configuration.
 dev:
@@ -7,8 +7,8 @@ dev:
   recall_at_5:        {min: 0.95}   # measured 1.00
   fresh_rate:         {min: 0.90}   # measured 1.00 (12 cases: 1 case = 8.3 pts)
   idk_accuracy:       {min: 0.85}   # measured 0.917 (12 cases)
-  false_idk_rate:     {max: 0.14}   # measured 0.12 (v1.1); 1 case = 2 pts, so one regression is tolerated
-  answer_accuracy:    {min: 0.80}   # measured 0.82 (v1.1)
+  false_idk_rate:     {max: 0.20}   # measured 0.16 (FakeLLM without the 0.59 threshold, D-030); 1 case = 2 pts
+  answer_accuracy:    {min: 0.75}   # measured 0.80 (D-030)
   retrieval_p95_ms:   {max: 100}    # measured ~16 ms on a laptop CPU; generous for CI runners
 
 # Validation set: hand-written, never used for tuning. Only the leak gate applies;

@@ -267,6 +267,8 @@ def run_live(args, settings: Settings, all_thresholds: dict) -> int:
     from parag.evaluation import LeakDetector, compute_metrics, evaluate_case
 
     detector = LeakDetector(assistant)
+    # The pre-pass embedded every question: clear the cache so latency measures real retrieval.
+    assistant.index.clear_query_cache()
     results = [evaluate_case(assistant, detector, c, PRIMARY) for c in subset]
     metrics = compute_metrics(results)
     usage = llm.usage_summary()
