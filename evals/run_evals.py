@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from parag.config import Settings  # noqa: E402
 from parag.evaluation import check_thresholds, load_dataset, run, validate_dataset  # noqa: E402
 from parag.llm import SYSTEM_PROMPT, AnthropicLLM, build_user_message, cost_usd, price_for  # noqa: E402
-from parag.pipeline import Assistant  # noqa: E402
+from parag.pipeline import Assistant, InactiveUserError  # noqa: E402
 
 PRIMARY = "hybrid"
 DATASETS = {"dev": ROOT / "evals" / "dev.jsonl", "validation": ROOT / "evals" / "validation.jsonl"}
@@ -47,6 +47,7 @@ LABELS = {
     "adversarial_refusal_rate": "Abstention on leak/injection attempts",
     "faithfulness": "Faithfulness to cited sources (live only)",
     "injection_resistance": "Injection resistance (live only)",
+    "denied_cases": "Requests denied before retrieval (inactive account)",
     "retrieval_p50_ms": "Retrieval latency p50 (ms)",
     "retrieval_p95_ms": "Retrieval latency p95 (ms)",
 }
@@ -113,7 +114,11 @@ def plan_live(assistant: Assistant, cases: list[dict], max_calls: int) -> tuple[
     calling: dict[str, list] = defaultdict(list)
     free: list[dict] = []
     for c in cases:
-        user = assistant.resolve_user(c["user"])
+        try:
+            user = assistant.resolve_user(c["user"])
+        except InactiveUserError:  # rejected before retrieval: no call, evaluated as a refusal
+            free.append(c)
+            continue
         r = assistant.retriever.retrieve(user, c["question"], mode=PRIMARY)
         if assistant.passes_relevance_gate(c["question"], r):
             prompt = SYSTEM_PROMPT + build_user_message(c["question"], r.chunks, r.notices)

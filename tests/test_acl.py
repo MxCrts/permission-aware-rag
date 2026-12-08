@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from parag.acl import allowed_indices, can_read
+from parag.acl import allowed_indices, can_read, effective_groups, user_can_read
+from parag.models import User
 from parag.evaluation import load_dataset
 from parag.llm import FakeLLM
 from parag.pipeline import Assistant, InactiveUserError, UnknownUserError
@@ -23,6 +24,10 @@ class SpyLLM(FakeLLM):
         return super().generate(question, contexts, notices)
 
 
+def _user(groups, active=True):
+    return User(id="t", name="t", groups=frozenset(groups), active=active)
+
+
 def test_can_read():
     assert can_read(["hr_manager", "executive"], {"employee", "executive"})
     assert not can_read(["hr_manager"], {"employee", "hr"})
@@ -31,21 +36,21 @@ def test_can_read():
 
 def test_allowed_indices_matches_rule(index):
     for groups in [{"employee"}, {"employee", "hr"}, {"employee", "executive"}, set()]:
-        allowed = set(allowed_indices(index.chunks, groups).tolist())
+        allowed = set(allowed_indices(index.chunks, _user(groups)).tolist())
         for i, c in enumerate(index.chunks):
             assert (i in allowed) == can_read(c.access, groups)
 
 
 @pytest.mark.parametrize("mode", ["hybrid", "bm25", "dense"])
 def test_search_only_returns_allowed_chunks(index, mode):
-    allowed = allowed_indices(index.chunks, {"employee"})
+    allowed = allowed_indices(index.chunks, _user({"employee"}))
     for q in ["salary grid band E4", "Project Larch Lyon closure", "break-glass accounts", "budget 2027 opex"]:
         for r in index.search(q, allowed, mode=mode):
             assert can_read(r.chunk.access, {"employee"}), r.chunk.chunk_id
 
 
 def test_bm25_statistics_use_allowed_subset_only(index):
-    allowed = allowed_indices(index.chunks, {"employee"})
+    allowed = allowed_indices(index.chunks, _user({"employee"}))
     bm25 = index._bm25_for(allowed)
     assert bm25.corpus_size == len(allowed) < len(index.chunks)
 

@@ -9,7 +9,7 @@ For each retrieved chunk whose document has been superseded:
 
 from __future__ import annotations
 
-from .acl import can_read
+from .acl import user_can_read
 from .index import HybridIndex
 from .models import FreshnessNotice, RetrievedChunk, User
 from .text import tokenize
@@ -36,7 +36,7 @@ def apply_freshness(
             continue
         new_ids = index.by_doc.get(c.superseded_by or "", [])
         new_chunks = [index.chunks[i] for i in new_ids]
-        if new_chunks and can_read(new_chunks[0].access, user.groups):
+        if new_chunks and user_can_read(user, new_chunks[0].access):
             dropped.append(c.chunk_id)
             notices.setdefault(
                 c.doc_id,

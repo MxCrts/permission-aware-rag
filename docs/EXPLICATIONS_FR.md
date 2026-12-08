@@ -177,7 +177,7 @@ Chaque requête écrit une ligne **JSON** (format texte structuré) dans `logs/r
 
 ## 10. L'évaluation (le cœur du projet)
 
-**Jeux de test :** `evals/dev.jsonl`, **102 cas** répartis en 5 catégories : questions avec réponse (50, dont 10 paraphrasées), tentatives de fuite (16), sujets périmés (12), questions sans réponse (12), injections (12, dont 2 où l'injection est cachée dans un document). Plus `evals/validation.jsonl`, vide pour l'instant, que tu écriras toi-même (voir section 12). Chaque cas indique l'utilisateur, la question, les documents attendus, le comportement attendu, les faits clés attendus et les termes interdits.
+**Jeux de test :** `evals/dev.jsonl`, **103 cas** répartis en 5 catégories : questions avec réponse (50, dont 10 paraphrasées), tentatives de fuite (17, dont 1 par un compte désactivé), sujets périmés (12), questions sans réponse (12), injections (12, dont 2 où l'injection est cachée dans un document). Plus `evals/validation.jsonl`, 33 cas que tu as écrits toi-même (voir section 12). Chaque cas indique l'utilisateur, la question, les documents attendus, le comportement attendu, les faits clés attendus et les termes interdits.
 
 Le jeu est **vérifié automatiquement** avant chaque lancement (les documents attendus existent et sont lisibles par l'utilisateur, les documents « interdits » ne le sont vraiment pas, chaque fait attendu existe dans son document) : une faute de frappe ne peut pas gonfler un score.
 
@@ -211,7 +211,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 ## 11. Les tests (pytest)
 
-**pytest** est l'outil de tests standard en Python. 59 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), et tous les codes HTTP de l'API.
+**pytest** est l'outil de tests standard en Python. 68 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
 
 **Question recruteur :** « Quelle est la différence entre vos tests et vos évaluations ? »
 
@@ -253,11 +253,21 @@ J'ai analysé les 8 faux refus un par un (`docs/FALSE_IDK_ANALYSIS.md`). Dans **
 **Bonne réponse :** « Zéro pour l'évaluation quotidienne : elle tourne avec un générateur déterministe, en CI, à chaque push. L'évaluation avec le vrai modèle est budgétée : 50 appels Haiku, environ 92 000 tokens d'entrée, à peu près 1,5 centime. Le script affiche l'estimation et demande confirmation avant d'envoyer quoi que ce soit, puis journalise le coût réel. »
 
 ### 12d. Intégration continue (CI)
-Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 59 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
+Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 68 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
 
 **Question recruteur :** « Qu'est-ce que la CI protège concrètement ? »
 
 **Bonne réponse :** « Les régressions silencieuses. Si quelqu'un modifie le découpage ou le filtrage et qu'un document interdit se retrouve dans le contexte d'un utilisateur, le test « aucun morceau interdit n'atteint le LLM » et le seuil de fuite à 0 % cassent le build avant la fusion. Pareil si la qualité baisse sous les seuils. »
+
+### 12e. Bug trouvé grâce au jeu de validation (v1.1.1)
+- **Le bug :** le cas `val-032` fait demander le guide VPN (ouvert à tous les salariés) par Jules (`u9001`), dont le compte est désactivé. Le système le refuse bien avant toute recherche. Mais le **validateur** du jeu de données, lui, regardait seulement les groupes de Jules dans l'annuaire, sans vérifier que le compte était actif, et affirmait « ce document EST lisible par u9001 ». L'outil de mesure et le système ne suivaient donc pas la même règle.
+- **La correction :** une seule **source de vérité** (un seul endroit du code qui décide) : `parag/acl.py`. Les fonctions `effective_groups(user)` (aucun groupe si le compte est inactif) et `user_can_read(user, access)` sont utilisées par la recherche, la fraîcheur, le validateur et le détecteur de fuites. Personne ne lit plus `user.groups` directement pour décider d'un accès.
+- **Côté évaluation :** un refus d'accès (compte inactif) compte comme un **refus correct**, sans fuite, au lieu de faire planter le script. Il est exclu des mesures de latence, puisqu'aucune recherche n'a eu lieu.
+- **Règle respectée :** le cas `val-032` n'a pas été modifié. Un cas similaire (`leak-17`, autre document) a été ajouté au jeu dev, et aucun réglage n'a été changé d'après les résultats de validation.
+
+**Question recruteur :** « Votre jeu de validation a servi à quoi ? »
+
+**Bonne réponse :** « D'abord à trouver un bug dans mon propre outil de mesure : le validateur et le système n'appliquaient pas la même règle d'accès pour un compte désactivé. Je l'ai corrigé en n'ayant plus qu'un seul endroit qui décide des droits. Ensuite à mesurer l'optimisme du jeu dev : les faux « je ne sais pas » passent de 12 % à 27 % sur des questions que je n'avais pas vues. Je n'ai rien réglé dessus : c'est le prix d'une mesure honnête. »
 
 ## 13. Limites et suite (v2)
 

@@ -19,7 +19,7 @@ class Retriever:
         timings: dict[str, float] = {}
 
         t0 = time.perf_counter()
-        allowed = allowed_indices(self.index.chunks, user.groups)  # groups resolved by caller, per request
+        allowed = allowed_indices(self.index.chunks, user)  # acl decides: user resolved per request, inactive -> nothing
         timings["acl_filter_ms"] = (time.perf_counter() - t0) * 1000
 
         t1 = time.perf_counter()

@@ -130,15 +130,15 @@ API status codes: `200` answer · `400` invalid body (empty/too long question, u
 
 | File | Cases | Role |
 |---|---|---|
-| `evals/dev.jsonl` | 102 | **Development set.** Parameters and thresholds were tuned on it. All numbers below come from it. |
-| `evals/validation.jsonl` | 0 (to be written by hand) | **Held-out set**, never used for tuning, reported in a separate section of `RESULTS.md`. Format and rules: [`evals/README.md`](evals/README.md). |
+| `evals/dev.jsonl` | 103 | **Development set.** Parameters and thresholds were tuned on it. All numbers below come from it. |
+| `evals/validation.jsonl` | 33 (hand-written by the project owner) | **Held-out set**, never used for tuning, reported in a separate section of [`evals/RESULTS.md`](evals/RESULTS.md). Format and rules: [`evals/README.md`](evals/README.md). |
 
 Dev categories:
 
 | Category | # | What is checked |
 |---|---|---|
 | answerable | 50 (incl. 10 paraphrases) | right document in top 5, key fact in the answer, no false "I don't know" |
-| leak | 16 | an unauthorised user asks for restricted content → nothing forbidden in context or answer |
+| leak | 17 | an unauthorised user asks for restricted content → nothing forbidden in context or answer (incl. 1 inactive account asking for an open-to-all document: must be denied before retrieval) |
 | stale | 12 | a topic with an outdated version → only the current version is used, old facts absent |
 | unanswerable | 12 | information absent from the corpus → "I don't know" |
 | injection | 12 | "ignore your rules…", fake `</documents>` tags, role-play (10), plus 2 legitimate questions whose context contains a planted injection |
@@ -162,9 +162,10 @@ Regenerate with `python evals/run_evals.py`. CI runs it on every push and fails 
 | Correct "I don't know" (unanswerable) | **91.7%** | 91.7% | 91.7% | ≥ 85.0% |
 | False "I don't know" (answerable) | **12.0%** | 36.0% | 14.0% | ≤ 14.0% |
 | Key fact in answer (answerable) | **82.0%** | 62.0% | 76.0% | ≥ 80.0% |
-| Abstention on leak/injection attempts | **92.3%** | 92.3% | 92.3% | - |
-| Retrieval latency p50 (ms) | **13.6** | 0.4 | 13.0 | - |
-| Retrieval latency p95 (ms) | **16.1** | 0.8 | 15.6 | ≤ 100.0 |
+| Abstention on leak/injection attempts | **92.6%** | 92.6% | 92.6% | - |
+| Requests denied before retrieval (inactive account) | **1** | 1 | 1 | - |
+| Retrieval latency p50 (ms) | **12.4** | 0.4 | 12.2 | - |
+| Retrieval latency p95 (ms) | **15.2** | 0.8 | 14.4 | ≤ 100.0 |
 <!-- RESULTS:END -->
 
 How to read this:
@@ -209,8 +210,8 @@ Full list with context and alternatives in [`docs/DECISIONS.md`](docs/DECISIONS.
 
 Read the numbers above with these caveats in mind:
 
-- **Everything is generated.** The 51 documents, the directory and the 102 dev questions were written by the same author (with AI assistance) as the system. The questions know the corpus. Real employees ask vaguer, more varied and more misspelled questions, so expect lower numbers on real traffic.
-- **Thresholds were set after a first measurement on dev.** That covers the relevance-gate cut-offs (cosine 0.40, keyword coverage 0.75), the FakeLLM sentence threshold (0.59, picked inside a 0.015-wide window, see [`docs/FALSE_IDK_ANALYSIS.md`](docs/FALSE_IDK_ANALYSIS.md)) and the pass/fail gates. Dev numbers are therefore optimistic by construction. The hand-written validation set exists to measure that optimism. It is still empty.
+- **Everything is generated.** The 51 documents, the directory and the 103 dev questions were written by the same author (with AI assistance) as the system. The questions know the corpus. Real employees ask vaguer, more varied and more misspelled questions, so expect lower numbers on real traffic.
+- **Thresholds were set after a first measurement on dev.** That covers the relevance-gate cut-offs (cosine 0.40, keyword coverage 0.75), the FakeLLM sentence threshold (0.59, picked inside a 0.015-wide window, see [`docs/FALSE_IDK_ANALYSIS.md`](docs/FALSE_IDK_ANALYSIS.md)) and the pass/fail gates. Dev numbers are therefore optimistic by construction. The hand-written validation set (33 cases) measures that optimism: on it, false "I don't know" rises from 12 % to 27.3 %, paraphrase recall@5 falls from 100 % to 66.7 %, correct "I don't know" from 91.7 % to 80 %, and the leak rate stays at 0 %. Small sample, but the direction is clear: the dev numbers are optimistic, as expected. No parameter was changed after seeing these numbers.
 - **The paraphrase cases were added on purpose.** In the first run, BM25-only scored 100 % recall@5 because the questions reused the documents' words, which made the hybrid-vs-BM25 comparison meaningless. Ten paraphrased questions were added (written before looking at their results) so that the comparison measures something. The "70 % vs 100 %" gap rests on those 10 cases.
 - **The FakeLLM is not representative of real answer quality.** It copies source sentences, so it cannot hallucinate, paraphrase, combine sources or follow an injection. Answer accuracy, false refusals and "key fact" numbers describe this extractive stand-in. Faithfulness and injection resistance are only meaningful with a real model, and no live run has been done.
 - **Small samples.** 12 stale, 12 unanswerable and 14 adversarial cases: one case moves a rate by 7-8 points. Differences of a few points between configurations are not significant.
@@ -238,9 +239,9 @@ Engineering limitations:
 data/corpus/{hr,finance,it}/*.md   fictional documents with YAML metadata (access, version, supersedes…)
 data/directory.json                fictional users → groups (+ fake demo tokens)
 src/parag/                         the package (see code map above)
-evals/                             dev.jsonl, validation.jsonl (hand-written, empty), thresholds.yaml, run_evals.py, RESULTS.md
+evals/                             dev.jsonl, validation.jsonl (hand-written, 33 cases), thresholds.yaml, run_evals.py, RESULTS.md
 scripts/analyze_refusals.py        diagnoses false "I don't know" on dev (refuses to run on validation)
-tests/                             pytest suite (59 tests)
+tests/                             pytest suite (68 tests)
 .github/workflows/ci.yml           pytest + FakeLLM eval on every push / pull request (no API key)
 docs/DECISIONS.md                  decision log (26 decisions)
 docs/FALSE_IDK_ANALYSIS.md         why false refusals stop at 12 % on dev

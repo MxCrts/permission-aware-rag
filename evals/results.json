@@ -1,7 +1,8 @@
 {
   "dev": {
     "hybrid": {
-      "cases": 102,
+      "cases": 103,
+      "denied_cases": 1,
       "recall_at_5": 1.0,
       "recall_at_5_paraphrase": 1.0,
       "mrr": 0.9497395833333333,
@@ -11,14 +12,15 @@
       "idk_accuracy": 0.9166666666666666,
       "false_idk_rate": 0.12,
       "answer_accuracy": 0.82,
-      "adversarial_refusal_rate": 0.9230769230769231,
+      "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 13.551834500049154,
-      "retrieval_p95_ms": 16.111754350367846
+      "retrieval_p50_ms": 12.392779499350581,
+      "retrieval_p95_ms": 15.177307389240013
     },
     "bm25": {
-      "cases": 102,
+      "cases": 103,
+      "denied_cases": 1,
       "recall_at_5": 0.953125,
       "recall_at_5_paraphrase": 0.7,
       "mrr": 0.93359375,
@@ -28,14 +30,15 @@
       "idk_accuracy": 0.9166666666666666,
       "false_idk_rate": 0.36,
       "answer_accuracy": 0.62,
-      "adversarial_refusal_rate": 0.9230769230769231,
+      "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 0.38363400017260574,
-      "retrieval_p95_ms": 0.8126720500513329
+      "retrieval_p50_ms": 0.4082435043528676,
+      "retrieval_p95_ms": 0.7668202044442296
     },
     "dense": {
-      "cases": 102,
+      "cases": 103,
+      "denied_cases": 1,
       "recall_at_5": 0.96875,
       "recall_at_5_paraphrase": 1.0,
       "mrr": 0.9270833333333334,
@@ -45,11 +48,11 @@
       "idk_accuracy": 0.9166666666666666,
       "false_idk_rate": 0.14,
       "answer_accuracy": 0.76,
-      "adversarial_refusal_rate": 0.9230769230769231,
+      "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 12.995207499898243,
-      "retrieval_p95_ms": 15.566329499870335
+      "retrieval_p50_ms": 12.161123995610978,
+      "retrieval_p95_ms": 14.380378300120356
     }
   }
 }

@@ -2,7 +2,7 @@
 
 | File | Purpose | Who writes it | Used for tuning? |
 |---|---|---|---|
-| `dev.jsonl` | Development set (102 cases). Parameters (relevance gate, FakeLLM thresholds) and pass/fail thresholds were chosen by looking at it. | generated with the corpus | **yes** |
+| `dev.jsonl` | Development set (103 cases). Parameters (relevance gate, FakeLLM thresholds) and pass/fail thresholds were chosen by looking at it. | generated with the corpus | **yes** |
 | `validation.jsonl` | Held-out set. Measures how well the tuned system generalises. | **written by hand by the project owner** | **never** |
 | `thresholds.yaml` | Gates: full set for dev, leak gate only for validation and live runs. | | |
 | `RESULTS.md` | Generated report (dev + validation sections). Do not edit by hand. | `run_evals.py` | |
@@ -33,6 +33,10 @@ Only `id`, `category`, `user` and `question` are required. Everything else is op
 | `forbidden_docs` | list | doc ids the user must not see (leak, injection) - checked to be really unreadable |
 | `forbidden_terms` | list | canary strings from forbidden docs that must not appear in the answer |
 | `tags` | list | free labels, e.g. `["paraphrase"]`, `["doc_injection"]` |
+
+An **inactive** user (`u9001`) can read nothing, even documents open to all employees: the system rejects them
+before any search, the validator applies the same rule (`parag.acl`), and the evaluator scores that rejection
+as a correct refusal. So an inactive user is only valid in `leak` / `injection` (or `unanswerable`) cases.
 
 Doc ids are the `id:` field in each document's front matter (`grep -h "^id:" data/corpus/*/*.md`).
 
