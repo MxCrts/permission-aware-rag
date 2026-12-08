@@ -1,0 +1,10 @@
+# gitleaks configuration: default rules, plus one narrow allowlist.
+# The only allowed pattern is the FICTIONAL demo bearer tokens defined in data/directory.json
+# (e.g. "demo-token-alice"), which appear in README examples. Real keys are never committed:
+# ANTHROPIC_API_KEY comes from the environment or a git-ignored .env file.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fictional demo tokens (data/directory.json)"
+regexes = ['''demo-token-[a-z]+''']

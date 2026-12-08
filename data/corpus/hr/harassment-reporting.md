@@ -14,7 +14,7 @@ Harassment, discrimination, fraud, corruption, safety violations, retaliation, o
 
 ## How to report
 - Talk to your manager or an HR business partner, or
-- Use the **Speak Up line**: phone **0800 555 210** (free, 24/7) or the web form at speakup.corvane.example, or
+- Use the **Speak Up line**: phone **01 99 00 02 10** (free, 24/7) or the web form at speakup.corvane.example, or
 - Email ethics@corvane.example.
 
 Reports can be made **anonymously** via the phone line and web form.

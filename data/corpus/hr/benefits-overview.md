@@ -25,4 +25,4 @@ A sports subsidy of **€25 per month** can be used at partner gyms through the 
 Employees can invest in the company savings plan; Corvane matches 100% of the first €1,000 invested each year.
 
 ## Employee assistance
-A free and confidential psychological support line is available 24/7 at 0800 555 330.
+A free and confidential psychological support line is available 24/7 at 01 99 00 03 30.
