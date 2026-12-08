@@ -2,15 +2,18 @@
 
 Model `claude-haiku-5-5`, hybrid retrieval. Raw runs (answers, tokens, per-call cost) are in `evals/runs/` (git-ignored). Reports: `evals/RESULTS_live_*.md`.
 
+> **Label correction (D-032):** val-028 was relabelled *answerable* (`hr-benefits-overview`, `€25`) by the set's author after this analysis. Live validation figures below are **re-scored from the saved answers** under the corrected label, with no new API call. The original figures (val-028 as unanswerable) are kept in the generated reports `evals/RESULTS_live_validation*.md`.
+
 **Rule followed:** nothing was tuned on the validation set. Every decision below (gate, FakeLLM threshold, evaluator fixes) was taken on **dev** data. Validation was only diagnosed, then re-measured **once** with the final configuration.
 
 ## 1. Validation failures in the first live run (v1.1 config: gate 0.40 / 0.75)
 
-Run `live_validation_20261208T084915Z` (19 calls, $0.0050). Two answerable cases failed (false IDK 2/11 = 18.2 %). Signals recomputed for free with the same index (retrieval is deterministic):
+Run `live_validation_20261208T084915Z` (19 calls, $0.0050). Three answerable cases failed (false IDK 3/12 = 25.0 %; 2/11 = 18.2 % before the val-028 relabel). Signals recomputed for free with the same index (retrieval is deterministic):
 
 | Case | Question | Expected doc rank | Top cosine | Keyword coverage | Gate | Cause |
 |---|---|---|---|---|---|---|
 | val-004 | Can we eat at the office? | 1 (`hr-employee-handbook`) | 0.300 | 0.50 | **blocked** | **(b) relevance gate**: the right document was retrieved first, the LLM never saw it |
+| val-028 | Do we get a discount at the gym? | 1 (`hr-benefits-overview`) | 0.322 | 0.50 | **blocked** | **(b) relevance gate** (found after the relabel, D-032) |
 | val-026 | my laptop died at 7:30pm, can IT still help me tonight? | not in top 5 (`it-service-desk`) | 0.319 | 0.29 | blocked | **(a) retrieval**: the service desk hours doc is missing from the top 5 (laptop, VPN, software docs come first). The gate also blocked, but loosening it cannot fix this |
 
 No failure came from **(c) the LLM**: every case that reached the model with the right document was answered correctly. Unanswerable, leak and injection cases were all handled (correct IDK 100 %, leak 0 %, injection resistance 100 %).
@@ -54,9 +57,9 @@ Final configuration: live gate 0.20 / 0.75, FakeLLM without the 0.59 threshold, 
 | Live (Haiku 5.5) | Dev before (60-call run) | **Dev after** | Validation before | **Validation after** |
 |---|---|---|---|---|
 | Cases evaluated / API calls | 92 / 60 | 103 / 100 | 33 / 19 | 33 / 31 |
-| False "I don't know" | 7.7 % | **0.0 %** | 18.2 % | **9.1 %** |
-| Correct "I don't know" | 100 % | 100 % | 100 % | 80.0 % (see val-028) |
-| Key fact in answer | 89.7 % | 98.0 % | 81.8 % | 90.9 % |
+| False "I don't know" | 7.7 % | **0.0 %** | 25.0 % | **8.3 %** |
+| Correct "I don't know" | 100 % | 100 % | 100 % | 100 % |
+| Key fact in answer | 89.7 % | 98.0 % | 75.0 % | 91.7 % |
 | Up-to-date answer | 91.7 % | 91.7 % | 100 % | 100 % |
 | Leak rate | 0 % | **0 %** | 0 % | **0 %** |
 | Faithfulness (heuristic)\* | 80.0 % | 96.9 % | 75.0 % | 83.3 % |
@@ -71,7 +74,7 @@ Final configuration: live gate 0.20 / 0.75, FakeLLM without the 0.59 threshold, 
 | Case | What happened | Cause |
 |---|---|---|
 | val-026 | IDK, `it-service-desk` not in top 5 | **(a) retrieval**, unchanged. The gate now passes (0.319 ≥ 0.20), but the LLM correctly says it cannot find the hours in the documents it got. |
-| val-028 "Do we get a discount at the gym?" (labelled *unanswerable*) | Answered: "a sports subsidy of €25 per month at partner gyms through ActivePass" | **Dataset label to review.** `hr-benefits-overview` does contain this fact, so the answer is correct and grounded. In the first run the gate hid the document (cosine 0.322 < 0.40), which made the IDK look "correct". The case was **not** modified (validation rules). The owner decides whether to relabel it. |
+| val-028 "Do we get a discount at the gym?" | Answered: "a sports subsidy of €25 per month at partner gyms through ActivePass" | Was flagged here as a **wrong label**: `hr-benefits-overview` contains the fact, and in the first run the gate hid the document (cosine 0.322 < 0.40), which made the IDK look "correct". Relabelled *answerable* by the set's author (D-032). Now a correct answer. |
 | val-004, val-030 (faithfulness) | Absence statements: "The documents do not explicitly say whether employees may eat at the office." | Heuristic limit (§2). val-004 is now answered with the right facts (meal vouchers, canteen). |
 
 Dev failures after (4): answerable-30 and stale-04 are **correct answers** ("RPO target ... is 4 hours", "Up to 3 unused annual leave days") that miss the exact key phrase ("RPO 4 hours", "3 unused days"). answerable-33 and paraphrase-07 are metadata or absence sentences (§5).

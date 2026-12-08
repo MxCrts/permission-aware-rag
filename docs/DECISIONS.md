@@ -198,3 +198,14 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
   - *Faithfulness:* version notices given to the model count as support, so quoting "replaces version 2.0 (2023)" from the notice is no longer "number not in sources" (dev stale-02/03/04/07/09).
   - `run_evals.py --live` clears the query-embedding cache after the free pre-pass. Before, retrieval latency in live reports measured cache hits (0.6 ms p50).
 - **Not fixed (documented):** absence statements and metadata sentences still fail the similarity check, and key facts are exact phrases. Changing the metric again after the final runs would require new paid runs to compare. The next step is an LLM judge on a sample.
+
+### D-032 - Validation case val-028 relabelled: a labelling error, not a tuning step
+- **Context:** val-028 "Do we get a discount at the gym?" was labelled *unanswerable*. The set's author checked for absence by searching the exact word "gym" and missed `hr-benefits-overview`: "A sports subsidy of €25 per month can be used at partner **gyms** through the ActivePass platform." The live run surfaced it: once the gate stopped hiding the document, the model cited that fact (`docs/LIVE_ANALYSIS.md` §4).
+- **Decision (by the validation set's author):** val-028 becomes `answerable`, `expected_docs: ["hr-benefits-overview"]`, `must_include: ["€25"]`. This corrects ground truth that was false. No parameter, threshold or prompt was changed, and the expected answer was not chosen to match the system: it is the fact in the corpus.
+- **Consequence:**
+  - Validation now has 12 answerable and 4 unanswerable cases.
+  - The figures quoted in D-029/D-030 were computed under the old label. Under the corrected label:
+    - FakeLLM false IDK is 33.3 % (v1.1, 0.59 threshold) vs 41.7 % (v1.2);
+    - live false IDK is 25.0 % (v1.1 gate) → 8.3 % (v1.2), and correct IDK is 100 % in both runs.
+  - Live figures are re-scored from the saved answers, with no new API call. In the v1.1 run, val-028 is a second gate block on a document ranked first, which strengthens D-029.
+- **Lesson:** an absence check must search stems and synonyms ("gym", "gyms", "fitness", "sport"), not one exact word. Ironically, that is the same weakness the system's lexical search has.

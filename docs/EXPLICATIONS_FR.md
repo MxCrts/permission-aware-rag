@@ -267,23 +267,23 @@ Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque p
 
 **Question recruteur :** « Votre jeu de validation a servi à quoi ? »
 
-**Bonne réponse :** « D'abord à trouver un bug dans mon propre outil de mesure : le validateur et le système n'appliquaient pas la même règle d'accès pour un compte désactivé. Je l'ai corrigé en n'ayant plus qu'un seul endroit qui décide des droits. Ensuite à mesurer l'optimisme du jeu dev : les faux « je ne sais pas » passent de 12 % à 27 % sur des questions que je n'avais pas vues. Je n'ai rien réglé dessus : c'est le prix d'une mesure honnête. »
+**Bonne réponse :** « D'abord à trouver un bug dans mon propre outil de mesure : le validateur et le système n'appliquaient pas la même règle d'accès pour un compte désactivé. Je l'ai corrigé en n'ayant plus qu'un seul endroit qui décide des droits. Ensuite à mesurer l'optimisme du jeu dev : les faux « je ne sais pas » passent de 12 % à 33 % sur des questions que je n'avais pas vues (après correction d'une étiquette, D-032). Je n'ai rien réglé dessus : c'est le prix d'une mesure honnête. »
 
 ### 12f. Version 1.2 : l'éval live, et un seuil sur-ajusté
 - **Faille corrigée :** la CLI affichait « 13 chunks hidden by access rules ». C'est une **fuite indirecte**, car elle confirme que des contenus interdits existent. Ce compteur va maintenant uniquement dans le journal (log). Un test vérifie que ni la CLI ni l'API ne l'affichent.
-- **Surapprentissage (« overfitting ») détecté :** le seuil 0,59 du FakeLLM avait été choisi en regardant le jeu dev, dans une fenêtre de 0,015. Sur la validation, les faux « je ne sais pas » passaient de 12 % à 27 %. Même avec le vrai modèle, le filtre de pertinence de la v1.1 bloquait encore des questions avec réponse (18 %).
+- **Surapprentissage (« overfitting ») détecté :** le seuil 0,59 du FakeLLM avait été choisi en regardant le jeu dev, dans une fenêtre de 0,015. Sur la validation, les faux « je ne sais pas » passaient de 12 % à 33 %. Même avec le vrai modèle, le filtre de pertinence de la v1.1 bloquait encore des questions avec réponse (25 %).
 - **Correction décidée sur dev uniquement :**
   - un seul passage live sur dev, sans filtre (102 appels, 0,025 $) ;
   - toutes les valeurs de filtre sont ensuite **simulées** sans nouvel appel : une question bloquée reçoit « je ne sais pas » gratuitement, les autres gardent leur vraie réponse ;
   - résultat : sans filtre, le modèle refuse déjà seul les 12 questions sans réponse et ne fuit rien.
   - Donc **on laisse le LLM décider**, derrière un filtre très lâche (0,20), choisi loin du « coude » de la courbe (0,30) pour ne pas re-coller au jeu dev.
   - Le seuil 0,59 est supprimé.
-- **Effet mesuré une seule fois sur validation :** faux « je ne sais pas » de 18,2 % à **9,1 %**, fuite toujours 0 %, coût **0,00024 $ par question**.
-- **Honnêteté :** sans le seuil 0,59, le FakeLLM fait moins bien sur validation (27 % → 36 %). On ne le remet pas : ce serait régler sur la validation. Le FakeLLM n'est plus qu'un outil de non-régression pour la CI.
+- **Effet mesuré une seule fois sur validation :** faux « je ne sais pas » de 25,0 % à **8,3 %** (chiffres recalculés après la correction d'étiquette de val-028, D-032), fuite toujours 0 %, coût **0,00024 $ par question**.
+- **Honnêteté :** sans le seuil 0,59, le FakeLLM fait moins bien sur validation (33 % → 42 %). On ne le remet pas : ce serait régler sur la validation. Le FakeLLM n'est plus qu'un outil de non-régression pour la CI.
 
 **Question recruteur :** « Qu'est-ce que le jeu de validation vous a appris ? »
 
-**Bonne réponse :** « Qu'un seuil que j'avais réglé finement sur mes propres questions ne tenait pas sur des questions nouvelles : c'est du sur-apprentissage. Je n'ai pas re-réglé le seuil sur la validation. J'ai déplacé la décision vers le modèle, qui sait juger si une source répond. J'ai mesuré ce choix sur dev avec une simulation à un seul passage payant, puis je l'ai vérifié une fois sur la validation : les faux refus sont divisés par deux, pour 7 centimes de plus pour 1 000 questions. »
+**Bonne réponse :** « Qu'un seuil que j'avais réglé finement sur mes propres questions ne tenait pas sur des questions nouvelles : c'est du sur-apprentissage. Je n'ai pas re-réglé le seuil sur la validation. J'ai déplacé la décision vers le modèle, qui sait juger si une source répond. J'ai mesuré ce choix sur dev avec une simulation à un seul passage payant, puis je l'ai vérifié une fois sur la validation : les faux refus passent de 25 % à 8 %, pour 7 centimes de plus pour 1 000 questions. »
 
 ## 13. Limites et suite (v2)
 

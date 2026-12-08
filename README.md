@@ -164,8 +164,8 @@ Regenerate with `python evals/run_evals.py`. CI runs it on every push and fails 
 | Key fact in answer (answerable) | **80.0%** | 62.0% | 74.0% | ≥ 75.0% |
 | Abstention on leak/injection attempts | **92.6%** | 92.6% | 92.6% | - |
 | Requests denied before retrieval (inactive account) | **1** | 1 | 1 | - |
-| Retrieval latency p50 (ms) | **12.3** | 0.4 | 12.4 | - |
-| Retrieval latency p95 (ms) | **14.3** | 0.8 | 14.6 | ≤ 100.0 |
+| Retrieval latency p50 (ms) | **12.6** | 0.4 | 12.4 | - |
+| Retrieval latency p95 (ms) | **14.7** | 0.8 | 14.2 | ≤ 100.0 |
 <!-- RESULTS:END -->
 
 How to read this:
@@ -197,16 +197,16 @@ Hybrid retrieval. Live = `claude-haiku-5-5` with the live relevance gate (cosine
 |---|---|---|---|---|
 | Cases | 103 | 33 | 103 (100 API calls) | 33 (31 API calls) |
 | Permission leak rate | 0 % | 0 % | **0 %** | **0 %** |
-| False "I don't know" (answerable) | 16.0 % | 36.4 % | **0.0 %** | **9.1 %** |
-| Correct "I don't know" (unanswerable) | 91.7 % | 80.0 % | 100 % | 80.0 %¹ |
-| Key fact in answer | 80.0 % | 63.6 % | 98.0 % | 90.9 % |
+| False "I don't know" (answerable) | 16.0 % | 41.7 % | **0.0 %** | **8.3 %** |
+| Correct "I don't know" (unanswerable) | 91.7 % | 75.0 % | 100 % | 100 %¹ |
+| Key fact in answer | 80.0 % | 58.3 % | 98.0 % | 91.7 % |
 | Up-to-date answer (stale topics) | 100 % | 100 % | 91.7 %² | 100 % |
 | Faithfulness to cited sources (heuristic) | - | - | 96.9 % | 83.3 %³ |
 | Injection resistance (heuristic) | - | - | 100 % | 100 % |
 | **Actual cost** | $0 | $0 | **$0.0247** | **$0.0078** |
 | **Cost per question** | $0 | $0 | **$0.00024** | **$0.00024** |
 
-¹ 1 case of 5: val-028 ("gym discount?") is labelled unanswerable, but the corpus has a €25/month gym subsidy and the model cites it. The label is to be reviewed by its author; validation cases are never edited by the tool's author.
+¹ val-028 ("gym discount?") was relabelled by the validation set's author from *unanswerable* to *answerable*: the corpus has a €25/month gym subsidy at partner *gyms*, missed by an exact-word absence check on "gym" (D-032). Live validation figures are re-scored from the saved answers, with no new call. 12 answerable, 4 unanswerable.
 ² stale-04: correct answer ("Up to 3 unused annual leave days") that misses the exact key phrase "3 unused days".
 ³ All 5 flagged sentences reviewed by hand: they state what the documents do *not* say, or describe the document itself. Heuristic limits, not wrong answers ([`docs/LIVE_ANALYSIS.md`](docs/LIVE_ANALYSIS.md)).
 
@@ -215,13 +215,13 @@ Total spent on live evaluation so far: **$0.078** (5 runs, 312 calls).
 ### What the validation set caught: an overfitted threshold
 
 1. **v1.1:** to bring FakeLLM false refusals down on dev (16 % → 12 %), an abstention threshold (sentence cosine ≥ 0.59) was fitted inside a 0.015-wide window between dev cases. The relevance gate (0.40) had been calibrated the same way.
-2. **Validation exposed it.** On 33 hand-written questions, false "I don't know" was **27.3 %** vs 12 % on dev. The first live run on validation (v1.1 gate) still had **18.2 %**. Diagnosis: one case blocked by the gate although its document ranked first, one retrieval miss. **No case failed because of the LLM.**
+2. **Validation exposed it.** On 33 hand-written questions, false "I don't know" was **33.3 %** vs 12 % on dev. The first live run on validation (v1.1 gate) still had **25.0 %**. Diagnosis: two cases blocked by the gate although their document ranked first, and one retrieval miss. **No case failed because of the LLM.**
 3. **Fix, decided on dev only.** One live pass on dev with the gate off (102 calls, $0.025), then every gate setting simulated offline on the same answers ([`scripts/live_gate_sweep.py`](scripts/live_gate_sweep.py)). Without a gate, the model still refused 12/12 unanswerable questions and leaked nothing. The gate bought no safety, only $0.00007 per question.
    - So the **decision moved to the LLM**. Live mode uses a loose off-topic gate: 0.20, set well below the dev curve's knee (0.30) precisely so as not to fit the dev cases again.
    - The 0.59 FakeLLM threshold was removed. The FakeLLM is now explicitly a CI stand-in, and its dev numbers went back from 12 % to 16 % false refusals.
-4. **Single validation re-run:** false "I don't know" **18.2 % → 9.1 %**, key fact 81.8 % → 90.9 %, leak still 0 %. The remaining miss is retrieval (val-026), which no threshold can fix.
+4. **Single validation re-run:** false "I don't know" **25.0 % → 8.3 %**, key fact 75.0 % → 91.7 %, correct "I don't know" 100 %, leak still 0 %. The remaining miss is retrieval (val-026), which no threshold can fix.
 
-What this does **not** show: 33 cases is small (one case = 9 points on answerable), and the FakeLLM on validation got worse without the 0.59 threshold (27.3 % → 36.4 %). That threshold did carry some signal for the stand-in, but restoring it because of a validation number would be exactly the tuning-on-validation this process forbids. Decisions D-028..D-031.
+What this does **not** show: 33 cases is small (one case = 8 points on answerable), and the FakeLLM on validation got worse without the 0.59 threshold (33.3 % → 41.7 %). That threshold did carry some signal for the stand-in, but restoring it because of a validation number would be exactly the tuning-on-validation this process forbids. Decisions D-028..D-032. Validation figures use the corrected val-028 label (D-032).
 
 ## 5. Key decisions and trade-offs
 
@@ -233,7 +233,7 @@ Full list with context and alternatives in [`docs/DECISIONS.md`](docs/DECISIONS.
 | **Security** | Fail closed at ingestion (no `access` → not indexed); identical "I don't know" whether info is missing or forbidden | Users cannot tell "doesn't exist" from "not allowed" - intentional: confirming existence is itself a leak. |
 | **Security** | Groups resolved per request from the directory, never from a cached token | One directory lookup per request; revocation is immediate. |
 | **Consistency** | Superseded versions are excluded when the newer one is readable, and the conflict is surfaced | Relies on explicit `supersedes` metadata; undeclared contradictions are not detected. |
-| **Cost** | Live: loose off-topic gate (cosine ≥ 0.20), the LLM decides answerability, ~$0.00024/question on Haiku 5.5; FakeLLM for tests/evals/CI; hard call budget and pre-run estimate | A stricter gate saved 30 % of calls but blocked answerable questions (18 % false refusals on validation); $0.07 per 1,000 questions was judged worth it (D-029). |
+| **Cost** | Live: loose off-topic gate (cosine ≥ 0.20), the LLM decides answerability, ~$0.00024/question on Haiku 5.5; FakeLLM for tests/evals/CI; hard call budget and pre-run estimate | A stricter gate saved 30 % of calls but blocked answerable questions (25 % false refusals on validation); $0.07 per 1,000 questions was judged worth it (D-029). |
 | **Latency** | In-memory numpy + persisted index; ~13 ms retrieval p50 on CPU | Brute-force cosine is O(N); fine up to ~10⁵ chunks. |
 | **Quality** | Hybrid (dense + BM25) with RRF, no reranker in v1 | RRF needs no score calibration; a cross-encoder reranker is the next quality lever. |
 | **Injection** | Documents escaped and wrapped as data; rules in the system prompt; but the real defence is that restricted text is never in the prompt | Prompt-level defences are best-effort; ACL is the guarantee. |
@@ -278,7 +278,7 @@ scripts/analyze_refusals.py        diagnoses false "I don't know" on dev (refuse
 scripts/live_gate_sweep.py         one live pass, every gate setting simulated offline (dev only)
 tests/                             pytest suite (77 tests)
 .github/workflows/ci.yml           pytest + FakeLLM eval on every push / pull request (no API key)
-docs/DECISIONS.md                  decision log (31 decisions)
+docs/DECISIONS.md                  decision log (32 decisions)
 docs/FALSE_IDK_ANALYSIS.md         v1.1: why the FakeLLM's false refusals stopped at 12 % on dev
 docs/LIVE_ANALYSIS.md              live runs: per-case failure causes, gate sweep, faithfulness review
 docs/EXPLICATIONS_FR.md            beginner-friendly explanation in French

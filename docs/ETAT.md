@@ -1,6 +1,6 @@
 # État du projet — permission-aware-rag
 
-*Document de référence. Dernière mise à jour : 2026-12-08, v1.2 (éval live, correctif fuite indirecte CLI, décision déplacée vers le LLM).*
+*Document de référence. Dernière mise à jour : 2026-12-08, v1.2.1 (éval live, correctif fuite indirecte CLI, décision déplacée vers le LLM, étiquette val-028 corrigée).*
 
 ## Résumé
 
@@ -27,6 +27,8 @@
 - corrections de l'évaluateur fondées sur dev : description d'une injection ≠ obéissance ; les avertissements de version comptent comme sources ; latence live mesurée sans cache (D-031) ;
 - README : tableau FakeLLM vs live, coût par question, récit du surapprentissage.
 
+**v1.2.1** (correction d'étiquetage, D-032) : `val-028` (« discount at the gym? ») passe de « sans réponse » à **answerable** (`hr-benefits-overview`, `€25`). La vérification d'absence cherchait « gym » en mot exact et avait raté « gyms ». C'est une correction de vérité terrain, pas un réglage : les chiffres de validation ci-dessous sont recalculés avec la bonne étiquette (live : recalcul à partir des réponses enregistrées, sans nouvel appel).
+
 ## Ce qui est fait
 
 | Brique | État | Où |
@@ -45,7 +47,7 @@
 | Analyses : faux refus v1.1, éval live v1.2 | ✅ | `docs/FALSE_IDK_ANALYSIS.md`, `docs/LIVE_ANALYSIS.md` |
 | CI GitHub Actions (pytest + éval dev FakeLLM, sans clé) + badge | ✅ | `.github/workflows/ci.yml` |
 | Tests pytest | ✅ 77 verts | `tests/` |
-| Docs : README, DECISIONS (31), EXPLICATIONS_FR, ETAT | ✅ | racine, `docs/` |
+| Docs : README, DECISIONS (32), EXPLICATIONS_FR, ETAT | ✅ | racine, `docs/` |
 
 ## Résultats
 
@@ -53,9 +55,9 @@
 
 | Métrique | dev avant (v1.1, 60 appels) | **dev après** | validation avant | **validation après** |
 |---|---|---|---|---|
-| Faux « je ne sais pas » | 7,7 % | **0 %** | 18,2 % | **9,1 %** |
-| « Je ne sais pas » correct | 100 % | 100 % | 100 % | 80 % (val-028, étiquette à revoir) |
-| Fait clé présent | 89,7 % | 98,0 % | 81,8 % | 90,9 % |
+| Faux « je ne sais pas » | 7,7 % | **0 %** | 25,0 % | **8,3 %** |
+| « Je ne sais pas » correct | 100 % | 100 % | 100 % | 100 % |
+| Fait clé présent | 89,7 % | 98,0 % | 75,0 % | 91,7 % |
 | Taux de fuite | 0 % | **0 %** | 0 % | **0 %** |
 | Fidélité (heuristique)* | 80,0 % | 96,9 % | 75,0 % | 83,3 % |
 | Résistance aux injections* | 91,7 % | 100 % | 100 % | 100 % |
@@ -70,17 +72,16 @@
 | Recall@5 | 100 % | 100 % | 94,4 % | 94,4 % | ≥ 95 % |
 | Taux de fuite | 0 % | 0 % | 0 % | 0 % | = 0 % (aussi validation) |
 | Réponse à jour | 100 % | 100 % | 100 % | 100 % | ≥ 90 % |
-| « Je ne sais pas » correct | 91,7 % | 91,7 % | 80 % | 80 % | ≥ 85 % |
-| Faux « je ne sais pas » | 12 % | 16 % | 27,3 % | 36,4 % | ≤ 20 % |
-| Fait clé présent | 82 % | 80 % | 72,7 % | 63,6 % | ≥ 75 % |
+| « Je ne sais pas » correct | 91,7 % | 91,7 % | 75 % | 75 % | ≥ 85 % |
+| Faux « je ne sais pas » | 12 % | 16 % | 33,3 % | 41,7 % | ≤ 20 % |
+| Fait clé présent | 82 % | 80 % | 66,7 % | 58,3 % | ≥ 75 % |
 
-Le FakeLLM fait moins bien sur validation sans le seuil 0,59. Ce n'est pas une raison de le remettre : ce serait régler sur la validation (D-030).
+Le FakeLLM fait moins bien sur validation sans le seuil 0,59 (33,3 % → 41,7 % de faux refus, avec l'étiquette corrigée). Ce n'est pas une raison de le remettre : ce serait régler sur la validation (D-030).
 
 **Dépense live totale : 0,078 $** (0,005 $ pour ton run du matin + 0,073 $ pour cette tâche, 312 appels).
 
 ## Ce qui n'est pas fait / limites
 
-- **val-028 à revoir par Maxime** : étiqueté « sans réponse », mais `hr-benefits-overview` mentionne une aide de 25 €/mois en salle de sport (ActivePass). La réponse du modèle est correcte. Je n'ai pas modifié le fichier.
 - **val-026** : échec de recherche (les horaires du service desk ne remontent pas dans le top 5). Aucun seuil ne le corrige ; il faut un levier de recherche (reformulation de la requête, reranker), à mesurer sur dev.
 - **Heuristiques live** : les phrases d'absence et de métadonnées échouent à la fidélité ; les faits clés sont des expressions exactes (answerable-30, stale-04 sont des réponses correctes comptées fausses). Prochaine étape : un LLM juge sur un échantillon.
 - Résidu D-028 : l'avertissement « 'X' est marqué comme remplacé » révèle qu'une version plus récente existe quand elle est illisible (sans titre ni contenu). Gardé volontairement.
@@ -101,7 +102,6 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 
 ## Prochaines actions recommandées
 
-1. **Décider du sort de val-028** (ré-étiqueter en `answerable` avec `must_include: ["€25"]`, ou reformuler la question). C'est ta décision, puisque c'est ton jeu.
-2. **Améliorer la recherche sur les questions vagues** (val-026), en réglant sur des cas dev **nouveaux** et similaires.
-3. **LLM juge sur un échantillon** pour calibrer la fidélité et remplacer la correspondance exacte des faits clés.
-4. Écrire un **second jeu de validation** avant tout nouveau réglage : l'actuel a déjà servi à un diagnostic et ne doit pas devenir un second jeu dev.
+1. **Améliorer la recherche sur les questions vagues** (val-026), en réglant sur des cas dev **nouveaux** et similaires.
+2. **LLM juge sur un échantillon** pour calibrer la fidélité et remplacer la correspondance exacte des faits clés.
+3. Écrire un **second jeu de validation** avant tout nouveau réglage : l'actuel a déjà servi à un diagnostic et ne doit pas devenir un second jeu dev.

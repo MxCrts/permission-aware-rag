@@ -1,5 +1,7 @@
 # Live evaluation results
 
+> **Old label for val-028** (unanswerable): relabelled answerable in D-032. Re-scored from the saved answers, no new call: see `docs/LIVE_ANALYSIS.md` §4 and `README.md`.
+
 Run 20261208T093617Z on `validation` - model `claude-haiku-5-5`, hybrid retrieval, 33 cases evaluated (31 API calls, 0 cases skipped by the --max-calls budget).
 
 Tokens: 65,377 input, 2,578 output - **actual cost $0.0078** (pre-run estimate ~$0.0093).

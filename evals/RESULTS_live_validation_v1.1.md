@@ -1,5 +1,7 @@
 # Live evaluation results
 
+> **Old label for val-028** (unanswerable): relabelled answerable in D-032. Re-scored from the saved answers, no new call: see `docs/LIVE_ANALYSIS.md` §4 and `README.md`.
+
 > v1.1 configuration (gate 0.40 / 0.75, evaluator before D-031). Kept for the before/after comparison in `docs/LIVE_ANALYSIS.md`.
 
 Run 20261208T084915Z on `validation` - model `claude-haiku-5-5`, hybrid retrieval, 33 cases evaluated (19 API calls, 0 cases skipped by the --max-calls budget).
