@@ -1,6 +1,6 @@
 # État du projet — permission-aware-rag
 
-*Document de référence. Dernière mise à jour : 2026-12-08, v1.3 (dépôt prêt à passer public ; **toujours PRIVÉ**, en attente du GO).*
+*Document de référence. Dernière mise à jour : 2026-12-08, v1.3 (dépôt **PUBLIC** depuis le 2026-12-08).*
 
 ## Résumé
 
@@ -111,7 +111,7 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 .venv/bin/ask --user u1001 "question"
 ```
 
-## Passage en public (en attente de ton GO)
+## Passage en public (fait le 2026-12-08)
 
 **Audit sécurité :**
 
@@ -130,19 +130,18 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 
 **Reste visible volontairement :** ton nom (LICENSE, README, ETAT), tes liens LinkedIn et portfolio, le compte `MxCrts`.
 
-**Résiduel :** GitHub peut encore servir les anciens commits (avant réécriture) par leur SHA exact tant qu'il ne les a pas nettoyés, et les anciens runs de CI y font référence. Pour les purger : supprimer les anciens runs (`gh run list` / `gh run delete`) et, si besoin, demander un nettoyage au support GitHub.
+**Exécuté après le GO, dans cet ordre :**
+1. Suppression des 4 runs GitHub Actions dont le commit n'existe plus dans l'historique réécrit (antérieurs à `db52acd`). Restent 3 runs : `db52acd`, `6d24950`, `1e80e75`.
+2. Description et 14 topics appliqués (`gh repo edit --description ... --add-topic ...`).
+3. Passage en public : `gh repo edit MxCrts/permission-aware-rag --visibility public`. Le gh local (2.46) ne connaît pas l'option `--accept-visibility-change-consequences` ; il n'en a pas besoin hors mode interactif.
 
-**Description et topics proposés (non appliqués) :**
-```bash
-gh repo edit MxCrts/permission-aware-rag \
-  --description "Permission-aware RAG for an internal company assistant: access control enforced before retrieval, hybrid search, policy-version freshness, and an evaluation suite with a hand-written validation set and live cost tracking." \
-  --add-topic rag,llm,retrieval-augmented-generation,llm-evaluation,evaluation,access-control,python,anthropic,claude,hybrid-search,bm25,sentence-transformers,fastapi,prompt-injection
-```
+**Vérification sans authentification (curl sur l'API publique) :**
+- `GET /repos/MxCrts/permission-aware-rag` : `private: false`, `visibility: public` ; la page github.com répond 200.
+- `GET /readme` : `README.md` servi (16 260 caractères).
+- `GET /commits` : 17 commits, tous dans l'historique réécrit, un seul email d'auteur et de committer (l'adresse noreply), aucun lien `Claude-Session`.
+- `GET /actions/runs` : 3 runs, tous sur des commits actuels.
 
-**Commande de passage en public, à lancer seulement après ton GO :**
-```bash
-gh repo edit MxCrts/permission-aware-rag --visibility public --accept-visibility-change-consequences
-```
+**Résiduel :** un ancien commit reste servi si l'on connaît son SHA exact (testé : l'ancienne tête `7a68330` répond 200). Il n'est plus listé nulle part (ni branche, ni commits, ni runs). GitHub nettoie ces objets orphelins tôt ou tard. Pour forcer la purge : formulaire du support GitHub, « Remove sensitive data », avec la liste des SHA (sauvegarde : `~/projects/permission-aware-rag-backup-20261208.bundle`).
 
 ## Prochaines actions recommandées
 
