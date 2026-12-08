@@ -48,20 +48,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: user {args.user!r} is inactive", file=sys.stderr)
         return 4
 
-    if args.json:
-        print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
-        return 0
-    print(result.answer.text)
-    if result.answer.citations:
-        print("\nSources:")
-        for c in result.answer.citations:
-            print("  " + c.render())
-    t = result.timings_ms
-    print(
-        f"\n[{result.answer.backend} | retrieval {t['retrieval_total_ms']:.0f} ms | "
-        f"generation {t['generation_ms']:.0f} ms | {result.retrieval.filtered_by_acl} chunks hidden by access rules]"
-    )
+    print(render(result, as_json=args.json))
     return 0
+
+
+def render(result, as_json: bool = False) -> str:
+    """User-facing output. Built only from `AskResult.to_dict()` - the same allow-list as the API - so it
+    can never show how much content the access rules hid (that count goes to the audit log only, D-028; see D-007)."""
+    data = result.to_dict()
+    if as_json:
+        return json.dumps(data, indent=2, ensure_ascii=False)
+    lines = [data["answer"]]
+    if result.answer.citations:
+        lines += ["", "Sources:", *("  " + c.render() for c in result.answer.citations)]
+    t = data["timings_ms"]
+    lines += ["", f"[{data['backend']} | retrieval {t['retrieval_total_ms']:.0f} ms | generation {t['generation_ms']:.0f} ms]"]
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

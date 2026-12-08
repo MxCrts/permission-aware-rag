@@ -36,6 +36,8 @@ class AskResult:
     timings_ms: dict[str, float]
 
     def to_dict(self) -> dict:
+        """What the user sees (API body, CLI). Explicit allow-list: no ACL counters, no groups, no
+        searchable-corpus size - anything that could confirm restricted content exists stays in the log."""
         return {
             "request_id": self.request_id,
             "answer": self.answer.text,
@@ -96,17 +98,32 @@ class Assistant:
             raise InactiveUserError(user_id)
         return user
 
+    def gate_thresholds(self) -> tuple[float, float]:
+        """(min cosine, min keyword coverage). The extractive FakeLLM cannot judge answerability, so its
+        gate is stricter; a real LLM gets a looser pre-filter and decides itself (D-029)."""
+        s = self.settings
+        if self.llm.name == "fake":
+            return s.min_dense_similarity, s.min_lexical_coverage
+        return s.live_min_dense_similarity, s.live_min_lexical_coverage
+
+    @staticmethod
+    def gate_signals(question: str, retrieval: RetrievalResult) -> tuple[float, float]:
+        """(best chunk cosine, best keyword coverage of the question by one retrieved chunk)."""
+        if not retrieval.chunks:
+            return 0.0, 0.0
+        q_terms = set(tokenize(question))
+        if not q_terms:
+            return retrieval.top_similarity, 0.0
+        cov = max(len(q_terms & set(tokenize(rc.chunk.index_text))) / len(q_terms) for rc in retrieval.chunks)
+        return retrieval.top_similarity, cov
+
     def passes_relevance_gate(self, question: str, retrieval: RetrievalResult) -> bool:
         """Cheap check before paying for generation: is anything retrieved actually on topic?"""
         if not retrieval.chunks:
             return False
-        if retrieval.top_similarity >= self.settings.min_dense_similarity:
-            return True
-        q_terms = set(tokenize(question))
-        if not q_terms:
-            return False
-        best = max(len(q_terms & set(tokenize(rc.chunk.index_text))) / len(q_terms) for rc in retrieval.chunks)
-        return best >= self.settings.min_lexical_coverage
+        cos, cov = self.gate_signals(question, retrieval)
+        min_cos, min_cov = self.gate_thresholds()
+        return cos >= min_cos or cov >= min_cov
 
     def ask(self, user_id: str, question: str, mode: str = "hybrid") -> AskResult:
         request_id = uuid.uuid4().hex[:12]
