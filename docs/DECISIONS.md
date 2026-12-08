@@ -209,3 +209,30 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
     - live false IDK is 25.0 % (v1.1 gate) → 8.3 % (v1.2), and correct IDK is 100 % in both runs.
   - Live figures are re-scored from the saved answers, with no new API call. In the v1.1 run, val-028 is a second gate block on a document ranked first, which strengthens D-029.
 - **Lesson:** an absence check must search stems and synonyms ("gym", "gyms", "fitness", "sport"), not one exact word. Ironically, that is the same weakness the system's lexical search has.
+
+---
+
+## v1.3 - preparing the repository for public visibility
+
+### D-033 - Security and privacy audit before going public
+- **Secrets:**
+  - `gitleaks` 8.30.1 was run on the **whole history**, all refs. Its only finding is the fictional demo bearer token (`demo-token-alice`) in a README example.
+  - `.gitleaks.toml` keeps the default rules and allowlists only the pattern `demo-token-[a-z]+`. A generated fake Anthropic key is still detected with this config, so the allowlist does not hide real keys.
+  - `.env` was never committed in any commit. It is git-ignored, and the API key only ever lives there or in the environment.
+  - CI now has a `secret-scan` job: gitleaks over the full history on every push, binary pinned by version and SHA-256.
+- **Personal data:**
+  - *Commit metadata:* the author email of all commits was rewritten to the GitHub noreply address with `git filter-repo`, and three `Claude-Session:` URL trailers were removed from commit messages. File trees are byte-identical before and after (same tree hash). Force-pushed with a lease on the previous head. A full backup bundle was kept outside the repository. Old commit SHAs may stay reachable on GitHub by direct URL until GitHub garbage-collects them; old CI runs also reference them.
+  - *Corpus:* three phone numbers looked real (a Lyon number and two `0800` toll-free numbers). They were replaced by numbers from the range the French regulator (ARCEP) reserves for fiction (`01 99 00 xx xx`), and dev case `0800 555 210` was updated to `01 99 00 02 10`. Corpus emails already use the reserved `.example` domain. Character names are invented.
+  - *Paths and logs:* no local path (`/home/...`) or email appears in tracked files or history. `logs/`, `data/index/`, `evals/runs/` (raw live answers) and `.env` are git-ignored and were never committed.
+  - The author's name stays in `LICENSE`, the README and the French status doc on purpose.
+- **Consequence:** the free evaluation figures are unchanged by the phone edits, apart from tie-level MRR noise on validation (0.882 → 0.879).
+
+### D-034 - Live reports are re-scorable offline; every README figure comes from a generated report
+- **Context:** after D-032 relabelled val-028, the live validation figures were corrected in the docs, but the committed live reports still showed the old label. The gate-sweep table existed only in prose.
+- **Decision:**
+  - `scripts/rescore_live.py` replays the saved answers of a live run through the real pipeline (same retrieval, gate and citation parsing, shared via `llm.parse_model_answer`) and the current evaluator and labels, then regenerates the report.
+  - It checks that the replay makes exactly as many model calls as the original run, so a wrong gate setting is caught.
+  - Both validation live reports were regenerated this way. The v1.1 one now uses the D-031 evaluator as well, so before/after is like for like: faithfulness 81.2 % (75.0 % with the evaluator of the time).
+  - Dev live reports were **not** re-scored, because the corpus phone numbers changed after those answers were produced.
+  - `live_gate_sweep.py --out` writes `evals/RESULTS_live_gate_sweep.md`.
+  - The README now quotes only figures found in `evals/RESULTS*.md`, or components of them.

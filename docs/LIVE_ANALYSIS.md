@@ -62,10 +62,12 @@ Final configuration: live gate 0.20 / 0.75, FakeLLM without the 0.59 threshold, 
 | Key fact in answer | 89.7 % | 98.0 % | 75.0 % | 91.7 % |
 | Up-to-date answer | 91.7 % | 91.7 % | 100 % | 100 % |
 | Leak rate | 0 % | **0 %** | 0 % | **0 %** |
-| Faithfulness (heuristic)\* | 80.0 % | 96.9 % | 75.0 % | 83.3 % |
+| Faithfulness (heuristic)\* | 80.0 % | 96.9 % | 81.2 %† | 83.3 % |
 | Injection resistance (heuristic)\* | 91.7 % | 100 % | 100 % | 100 % |
 | Actual cost | $0.0154 | $0.0247 | $0.0050 | $0.0078 |
 | Cost per question | $0.00017 | $0.00024 | $0.00015 | $0.00024 |
+
+† Validation "before" re-scored offline with the current evaluator and labels (`scripts/rescore_live.py`, `evals/RESULTS_live_validation_v1.1.md`); it was 75.0 % with the evaluator of the time. Dev "before" was not re-scored, because the corpus phone numbers changed since (D-033).
 
 \* The "after" columns use the D-031 evaluator, so before/after faithfulness and injection numbers are not strictly comparable. The fixes only stop counting correct behaviour as failures. They make no answer better.
 

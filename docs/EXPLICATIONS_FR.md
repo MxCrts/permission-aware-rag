@@ -211,7 +211,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 ## 11. Les tests (pytest)
 
-**pytest** est l'outil de tests standard en Python. 77 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
+**pytest** est l'outil de tests standard en Python. 78 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
 
 **Question recruteur :** « Quelle est la différence entre vos tests et vos évaluations ? »
 
@@ -253,7 +253,7 @@ J'ai analysé les 8 faux refus un par un (`docs/FALSE_IDK_ANALYSIS.md`). Dans **
 **Bonne réponse :** « Zéro pour l'évaluation quotidienne : elle tourne avec un générateur déterministe, en CI, à chaque push. L'évaluation avec le vrai modèle est budgétée : 50 appels Haiku, environ 92 000 tokens d'entrée, à peu près 1,5 centime. Le script affiche l'estimation et demande confirmation avant d'envoyer quoi que ce soit, puis journalise le coût réel. »
 
 ### 12d. Intégration continue (CI)
-Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 77 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
+Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 78 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
 
 **Question recruteur :** « Qu'est-ce que la CI protège concrètement ? »
 

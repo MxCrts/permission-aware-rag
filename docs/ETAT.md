@@ -1,6 +1,6 @@
 # État du projet — permission-aware-rag
 
-*Document de référence. Dernière mise à jour : 2026-12-08, v1.2.1 (éval live, correctif fuite indirecte CLI, décision déplacée vers le LLM, étiquette val-028 corrigée).*
+*Document de référence. Dernière mise à jour : 2026-12-08, v1.3 (dépôt prêt à passer public ; **toujours PRIVÉ**, en attente du GO).*
 
 ## Résumé
 
@@ -29,6 +29,14 @@
 
 **v1.2.1** (correction d'étiquetage, D-032) : `val-028` (« discount at the gym? ») passe de « sans réponse » à **answerable** (`hr-benefits-overview`, `€25`). La vérification d'absence cherchait « gym » en mot exact et avait raté « gyms ». C'est une correction de vérité terrain, pas un réglage : les chiffres de validation ci-dessous sont recalculés avec la bonne étiquette (live : recalcul à partir des réponses enregistrées, sans nouvel appel).
 
+**v1.3** (préparation au passage public, D-033, D-034) :
+- **audit sécurité :** gitleaks sur tout l'historique : aucun secret réel. `.env` n'a jamais été commité ; un scan gitleaks tourne maintenant dans la CI ;
+- **historique réécrit** (avec ton accord) : email d'auteur remplacé par l'adresse noreply GitHub, liens `Claude-Session` retirés ; contenu des fichiers identique ; force-push ; sauvegarde complète dans `~/projects/permission-aware-rag-backup-20261208.bundle` ;
+- **numéros de téléphone du corpus** remplacés par la plage réservée à la fiction (ARCEP `01 99 00 xx xx`) ;
+- **rapports live re-calculables hors ligne** (`scripts/rescore_live.py`) ; tous les chiffres du README viennent de `evals/RESULTS*.md` ;
+- README réécrit pour les recruteurs (TL;DR, Quickstart en 3 commandes, résultats, méthodologie, limites, auteur) ;
+- actions GitHub mises à jour (Node 24 : checkout v7, setup-python v7, cache v6, upload-artifact v7).
+
 ## Ce qui est fait
 
 | Brique | État | Où |
@@ -45,9 +53,10 @@
 | Éval live budgétée + rapports | ✅ v1.2 | `evals/run_evals.py`, `evals/RESULTS_live_*.md` |
 | Balayage du filtre live (dev seulement, 1 passage payant) | ✅ v1.2 | `scripts/live_gate_sweep.py` |
 | Analyses : faux refus v1.1, éval live v1.2 | ✅ | `docs/FALSE_IDK_ANALYSIS.md`, `docs/LIVE_ANALYSIS.md` |
-| CI GitHub Actions (pytest + éval dev FakeLLM, sans clé) + badge | ✅ | `.github/workflows/ci.yml` |
-| Tests pytest | ✅ 77 verts | `tests/` |
-| Docs : README, DECISIONS (32), EXPLICATIONS_FR, ETAT | ✅ | racine, `docs/` |
+| CI GitHub Actions : scan de secrets (gitleaks, tout l'historique) + pytest + éval dev FakeLLM, sans clé | ✅ v1.3 | `.github/workflows/ci.yml`, `.gitleaks.toml` |
+| Re-calcul hors ligne des runs live (sans appel) | ✅ v1.3 | `scripts/rescore_live.py` |
+| Tests pytest | ✅ 78 verts | `tests/` |
+| Docs : README (orienté recruteur), DECISIONS (34), EXPLICATIONS_FR, ETAT | ✅ v1.3 | racine, `docs/` |
 
 ## Résultats
 
@@ -59,9 +68,11 @@
 | « Je ne sais pas » correct | 100 % | 100 % | 100 % | 100 % |
 | Fait clé présent | 89,7 % | 98,0 % | 75,0 % | 91,7 % |
 | Taux de fuite | 0 % | **0 %** | 0 % | **0 %** |
-| Fidélité (heuristique)* | 80,0 % | 96,9 % | 75,0 % | 83,3 % |
+| Fidélité (heuristique)* | 80,0 % | 96,9 % | 81,2 %† | 83,3 % |
 | Résistance aux injections* | 91,7 % | 100 % | 100 % | 100 % |
 | Coût réel / par question | 0,0154 $ / 0,00017 $ | 0,0247 $ / 0,00024 $ | 0,0050 $ / 0,00015 $ | 0,0078 $ / 0,00024 $ |
+
+† Validation « avant » recalculée hors ligne avec l'évaluateur actuel (`scripts/rescore_live.py`) ; elle était de 75,0 % avec l'évaluateur de l'époque.
 
 \* Heuristiques corrigées entre avant et après (D-031) : comparaison indicative. Relecture manuelle : aucune vraie infidélité, seulement des phrases d'absence (« les documents ne disent pas… ») ou de métadonnées.
 
@@ -98,6 +109,34 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 .venv/bin/python evals/run_evals.py --live --split validation --max-calls 40  # ~0,008 $
 .venv/bin/python scripts/live_gate_sweep.py --from evals/runs/sweep_dev_<date>.json  # re-simulation gratuite
 .venv/bin/ask --user u1001 "question"
+```
+
+## Passage en public (en attente de ton GO)
+
+**Audit sécurité :**
+
+| Contrôle | Résultat |
+|---|---|
+| gitleaks 8.30.1, tout l'historique (13 commits, toutes les refs) | 1 alerte = faux positif (`demo-token-alice`, jeton fictif) → mis en liste blanche étroite. Une fausse clé Anthropic générée est bien détectée. |
+| `.env` dans un commit ? | Jamais (vérifié sur tous les commits). Il est ignoré par git. |
+| Email perso / chemins locaux / téléphone | Aucun dans les fichiers ni l'historique. L'email d'auteur des commits a été remplacé par `63420990+MxCrts@users.noreply.github.com`. |
+| Logs, index, cache, réponses brutes live | Non versionnés (`logs/`, `data/index/`, `evals/runs/` ignorés, jamais commités). Les rapports `evals/RESULTS*.md` ne contiennent que des métriques et les questions en échec. |
+| Données du corpus | Fictives ; 3 numéros d'apparence réelle remplacés ; emails en `.example`. |
+
+**Reste visible volontairement :** ton nom (LICENSE, README, ETAT), tes liens LinkedIn et portfolio, le compte `MxCrts`.
+
+**Résiduel :** GitHub peut encore servir les anciens commits (avant réécriture) par leur SHA exact tant qu'il ne les a pas nettoyés, et les anciens runs de CI y font référence. Pour les purger : supprimer les anciens runs (`gh run list` / `gh run delete`) et, si besoin, demander un nettoyage au support GitHub.
+
+**Description et topics proposés (non appliqués) :**
+```bash
+gh repo edit MxCrts/permission-aware-rag \
+  --description "Permission-aware RAG for an internal company assistant: access control enforced before retrieval, hybrid search, policy-version freshness, and an evaluation suite with a hand-written validation set and live cost tracking." \
+  --add-topic rag,llm,retrieval-augmented-generation,llm-evaluation,evaluation,access-control,python,anthropic,claude,hybrid-search,bm25,sentence-transformers,fastapi,prompt-injection
+```
+
+**Commande de passage en public, à lancer seulement après ton GO :**
+```bash
+gh repo edit MxCrts/permission-aware-rag --visibility public --accept-visibility-change-consequences
 ```
 
 ## Prochaines actions recommandées
