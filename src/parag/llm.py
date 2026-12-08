@@ -242,10 +242,7 @@ class AnthropicLLM(LLM):
         if response.stop_reason == "refusal":
             return Answer(IDK_MESSAGE, [], True, self.name)
         text = "".join(b.text for b in response.content if b.type == "text").strip()
-        abstained = text.startswith("I don't know")
-        cits = citations_for(contexts)
-        used = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if 1 <= int(n) <= len(cits)})
-        return Answer(text, [cits[i - 1] for i in used], abstained, self.name)
+        return parse_model_answer(text, contexts, self.name)
 
     def usage_summary(self) -> dict:
         return {
@@ -255,6 +252,15 @@ class AnthropicLLM(LLM):
             "output_tokens": sum(c["output_tokens"] for c in self.calls),
             "cost_usd": round(sum(c["cost_usd"] for c in self.calls), 6),
         }
+
+
+def parse_model_answer(text: str, contexts: list[RetrievedChunk], backend: str) -> Answer:
+    """Model text -> Answer: abstention flag and the sources it cites as [n]. Shared by the live client
+    and the offline re-scorer (scripts/rescore_live.py), so both read answers the same way."""
+    abstained = text.startswith("I don't know")
+    cits = citations_for(contexts)
+    used = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if 1 <= int(n) <= len(cits)})
+    return Answer(text, [cits[i - 1] for i in used], abstained, backend)
 
 
 def make_llm(live: bool, model: str, embedder=None) -> LLM:

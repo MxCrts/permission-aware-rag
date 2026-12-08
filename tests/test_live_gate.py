@@ -78,3 +78,25 @@ def test_old_version_label_from_notice_counts_as_supported(index):
     assert not check_faithfulness(answer, [src], index.embedder)[0]
     ok, problems = check_faithfulness(answer, [src, notice], index.embedder)
     assert "number '2.0' not in cited sources" not in problems
+
+
+def _rescore_module():
+    spec = importlib.util.spec_from_file_location("rescore_live", ROOT / "scripts" / "rescore_live.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_replay_reads_saved_answers_like_the_live_client(assistant):
+    """Offline re-scoring must parse citations exactly as AnthropicLLM does, and refuse unknown questions."""
+    import pytest
+
+    mod = _rescore_module()
+    q = "How many days per week can I work remotely?"
+    ctx = assistant.ask("u1001", q).retrieval.chunks
+    llm = mod.ReplayLLM({q: "Up to 3 days per week [1]. Out-of-range marker [9] is ignored."})
+    ans = llm.generate(q, ctx, [])
+    assert not ans.abstained and [c.doc_id for c in ans.citations] == [ctx[0].chunk.doc_id] and llm.replayed == 1
+    assert mod.ReplayLLM({q: "I don't know. ..."}).generate(q, ctx, []).abstained
+    with pytest.raises(KeyError):
+        llm.generate("never asked", ctx, [])
