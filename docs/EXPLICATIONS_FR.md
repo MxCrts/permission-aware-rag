@@ -193,7 +193,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 **Seuils pass/fail** dans `evals/thresholds.yaml` ; le script renvoie un **code d'erreur** si un seuil est raté, ce qui permet de l'utiliser en **CI** (Continuous Integration, « intégration continue » : tests automatiques à chaque modification).
 
-**Résultats (hybride, jeu dev) :** recall@5 100 %, fuite 0 %, réponse à jour 100 %, « je ne sais pas » correct 91,7 %, faux « je ne sais pas » 12 %, fait clé présent 82 %, latence p95 ~16 ms. BM25 seul échoue à 3 seuils, la recherche par le sens seule à 1.
+**Résultats (hybride, jeu dev) :** recall@5 100 %, fuite 0 %, réponse à jour 100 %, « je ne sais pas » correct 91,7 %, faux « je ne sais pas » 16 %, fait clé présent 80 %, latence p95 40,9 ms (FakeLLM, `evals/RESULTS.md`). BM25 seul échoue à 3 seuils, la recherche par le sens seule à 1.
 
 **Deux corrections honnêtes faites en cours de route** (à raconter en entretien, ça montre de la rigueur) :
 1. Au premier lancement, BM25 seul avait 100 % de recall : mes questions reprenaient trop les mots des documents. J'ai ajouté 10 paraphrases **avant** de regarder leurs résultats.

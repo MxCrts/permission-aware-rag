@@ -86,7 +86,7 @@ Dev failures after (4): answerable-30 and stale-04 are **correct answers** ("RPO
 - **Absence statements** ("The documents do not specify X") always fail the faithfulness similarity check. They appear on dev too (paraphrase-07), but the fix was not made now, because changing the metric after the final runs would mean re-running to compare. Next step: exclude sentences that only assert absence, or use an LLM judge on a sample.
 - **Metadata sentences** about version, date or classification have low cosine to body text. Same treatment.
 - **Exact-phrase key facts** penalise correct paraphrases. An LLM judge, or `must_include` alternatives, would fix this.
-- **Small samples:** 5 unanswerable validation cases, so one case moves the rate by 20 points. LLM sampling is not deterministic between runs: the final dev run scored 98 % key fact, against 100 % for the same configuration in the sweep pass.
+- **Small samples:** 4 unanswerable validation cases since the val-028 relabel (D-032), so one case moves the rate by 25 points. LLM sampling is not deterministic between runs: the final dev run scored 98 % key fact, against 100 % for the same configuration in the sweep pass.
 
 ## 6. Spend
 

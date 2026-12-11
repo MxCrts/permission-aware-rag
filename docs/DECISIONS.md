@@ -44,7 +44,7 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
 ### D-008 - Chunking: paragraph-aware, 300 words, 50 words overlap
 - **Context:** the brief asks for ~300-500 words with overlap. Most documents are 100-300 words.
 - **Decision:** pack whole paragraphs up to 300 words, carry the last ≤ 50 words (whole paragraphs when possible) into the next chunk; split oversized paragraphs by line then by word. The title is prepended to the indexed text (not to the displayed text). Line structure is preserved (headings, table rows).
-- **Consequence:** 51 documents → 54 chunks: most policies are a single chunk (good: a policy answer is rarely split), long ones (handbook, acceptable use, expense policy) are split. Smaller chunks would raise dense similarity on long documents but fragment answers.
+- **Consequence:** 51 documents → 54 chunks: 49 documents are a single chunk (good: a policy answer is rarely split); only the two longest are split: `hr-employee-handbook` (3 chunks) and `fin-expense-policy-2026` (2 chunks). Smaller chunks would raise dense similarity on long documents but fragment answers.
 
 ### D-009 - Embeddings: all-MiniLM-L6-v2, normalised, brute-force numpy
 - **Decision:** as required. Embeddings are L2-normalised, cosine = dot product. Persisted as `data/index/embeddings.npy` + `chunks.json` + `manifest.json` with a fingerprint of corpus bytes + chunking settings + an `INDEX_FORMAT_VERSION`.
@@ -80,7 +80,7 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
 | idk_accuracy | 91.7 % | ≥ 85 % | Same small-sample logic (12 cases). |
 | false_idk_rate | 16 % | ≤ 20 % | Guards against "safe but useless" (gate too strict). Loose because FakeLLM is lexical. |
 | answer_accuracy | 80 % | ≥ 75 % | Regression guard for the deterministic pipeline, not a quality claim. |
-| retrieval_p95_ms | ~16 ms | ≤ 100 ms | Generous for slower CI machines; still catches an accidental O(N²) or a model reload per query. |
+| retrieval_p95_ms | 40.9 ms (latest dev report, FakeLLM) | ≤ 100 ms | Generous for slower CI machines; still catches an accidental O(N²) or a model reload per query. |
 - **Consequence:** `run_evals.py` exits 1 on any miss for the hybrid configuration. Baselines are reported but not gated (BM25-only currently fails three gates, dense-only one - that is the point of the comparison).
 
 ### D-015 - Paraphrase cases added before tuning *(autonomous)*

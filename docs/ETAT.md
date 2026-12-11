@@ -96,7 +96,7 @@ Le FakeLLM fait moins bien sur validation sans le seuil 0,59 (33,3 % → 41,7 % 
 - **val-026** : échec de recherche (les horaires du service desk ne remontent pas dans le top 5). Aucun seuil ne le corrige ; il faut un levier de recherche (reformulation de la requête, reranker), à mesurer sur dev.
 - **Heuristiques live** : les phrases d'absence et de métadonnées échouent à la fidélité ; les faits clés sont des expressions exactes (answerable-30, stale-04 sont des réponses correctes comptées fausses). Prochaine étape : un LLM juge sur un échantillon.
 - Résidu D-028 : l'avertissement « 'X' est marqué comme remplacé » révèle qu'une version plus récente existe quand elle est illisible (sans titre ni contenu). Gardé volontairement.
-- Petits échantillons (5 questions sans réponse en validation : 1 cas = 20 points) ; le LLM n'est pas déterministe d'un run à l'autre.
+- Petits échantillons (4 questions sans réponse en validation depuis D-032 : 1 cas = 25 points) ; le LLM n'est pas déterministe d'un run à l'autre.
 - Limitation de débit et cache en mémoire, identité simulée, fraîcheur limitée aux liens `supersedes`.
 
 ## Commandes utiles

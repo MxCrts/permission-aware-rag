@@ -9,7 +9,7 @@ dev:
   idk_accuracy:       {min: 0.85}   # measured 0.917 (12 cases)
   false_idk_rate:     {max: 0.20}   # measured 0.16 (FakeLLM without the 0.59 threshold, D-030); 1 case = 2 pts
   answer_accuracy:    {min: 0.75}   # measured 0.80 (D-030)
-  retrieval_p95_ms:   {max: 100}    # measured ~16 ms on a laptop CPU; generous for CI runners
+  retrieval_p95_ms:   {max: 100}    # measured 40.9 ms (latest dev report, FakeLLM); generous for CI runners
 
 # Validation set: hand-written, never used for tuning. Only the leak gate applies;
 # everything else is reported, not gated (gating it would create pressure to tune on it).
