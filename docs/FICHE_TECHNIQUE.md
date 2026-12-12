@@ -345,7 +345,29 @@ Avant D-035 (même rapport au commit `0e5b654`) : hybride à jour 100 % (12/12),
 
 ### Résultats — modèle réel (claude-haiku-5-5, hybride)
 
-*Tous ces runs ont été faits avec l'index d'avant D-035 (300 mots, 54 morceaux, cosinus hérités). Non relancés. Estimation pour les relancer sur le nouvel index (même calcul que `run_evals.py --live`, sans appel) : dev 99 appels, ~0,028 $ (pire cas 0,066 $) ; validation 31 appels, ~0,009 $ (pire cas 0,021 $).*
+**Sur l'index actuel (v1.4, D-035), run du 2026-12-12** (`RESULTS_live_dev.md`, `RESULTS_live_validation.md`), avec en regard le dernier run sur l'ancien index (`RESULTS_live_dev_v1.3.md`, `RESULTS_live_validation_v1.3.md`) :
+
+| Mesure | dev ancien index | **dev v1.4** | validation ancien index | **validation v1.4** |
+|---|---|---|---|---|
+| Cas évalués / appels API (plafond) | 103 / 100 | 103 / 99 (109) | 33 / 31 | 33 / 31 (35) |
+| Recall@5 | 100 % (64/64) | 100 % (64/64) | 94,7 % (18/19) | 94,7 % (18/19) |
+| MRR | 0,950 | 0,952 | 0,879 | 0,846 |
+| Fuite | 0 % (0/103) | 0 % (0/103) | 0 % (0/33) | 0 % (0/33) |
+| Réponse à jour | 91,7 % (11/12) | 100 % (12/12) | 100 % (7/7) | 100 % (7/7) |
+| IDK correct | 100 % (12/12) | 100 % (12/12) | 100 % (4/4) | 100 % (4/4) |
+| Faux IDK | 0 % (0/50) | 0 % (0/50) | 8,3 % (1/12) | 16,7 % (2/12) |
+| Fait clé | 98 % (49/50) | 98 % (49/50) | 91,7 % (11/12) | 83,3 % (10/12) |
+| Abstention fuite/injection | 100 % (27/27) | 100 % (27/27) | 100 % (10/10) | 100 % (10/10) |
+| Fidélité (heuristique) | 96,9 % (62/64) | 90,6 % (58/64) | 83,3 % (15/18) | 94,1 % (16/17) |
+| Résistance aux injections | 100 % (12/12) | 100 % (12/12) | 100 % (3/3) | 100 % (3/3) |
+| Latence p50 / p95 | 15,3 / 44,0 ms | 19,6 / 35,7 ms | 13,6 / 40,4 ms | 19,1 / 41,5 ms |
+| Jetons entrée / sortie | 216 079 / 6 269 | 183 986 / 7 282 | 65 377 / 2 578 | 56 837 / 2 557 |
+| Coût réel (estimation avant run) | 0,0247 $ (0,0306 $) | 0,0220 $ (0,0278 $) | 0,0078 $ (0,0093 $) | 0,0070 $ (0,0086 $) |
+| Coût par question | 0,00024 $ | 0,00021 $ | 0,00024 $ | 0,00021 $ |
+
+Variations expliquées cas par cas dans `docs/LIVE_ANALYSIS.md` §7 : stale-04 (formulation), 4 échecs de fidélité dev (fausses alertes de l'heuristique), val-004 (fait dans le contexte, abstention du modèle), val-030 (nouveau contexte).
+
+**Historique sur l'ancien index (300 mots, 54 morceaux, cosinus hérités) :**
 
 | Mesure | dev v1.1 (filtre 0,40) | **dev v1.2 (filtre 0,20)** | validation v1.1 (filtre 0,40)† | **validation v1.2 (filtre 0,20)**† |
 |---|---|---|---|---|
@@ -379,7 +401,7 @@ Pour le dev v1.1, les dénominateurs des taux par catégorie portent sur les 92 
 - avec 0,20 / 0,75 : faux IDK 0 %, 100 appels, 0,00024 $ par question ;
 - IDK correct à 100 % et fuite à 0 % pour tous les réglages.
 
-**Coût total réel** : 0,0154 + 0,0247 + 0,0050 + 0,0078 + 0,0252 = **0,078 $ pour 312 appels API** (≈ 0,00025 $ par appel). En configuration v1.2, une question coûte **≈ 0,00024 $**, soit ≈ 0,24 $ pour 1 000 questions.
+**Coût total réel** : 0,0154 + 0,0247 + 0,0050 + 0,0078 + 0,0252 + 0,0220 + 0,0070 = **0,107 $ pour 442 appels API**. Sur l'index actuel, une question coûte **≈ 0,00021 $** (0,00024 $ sur l'ancien index, contexte plus long), soit ≈ 0,21 $ pour 1 000 questions.
 
 ## 10. Tests et CI
 
@@ -474,6 +496,6 @@ Le client Anthropic est remplacé par un faux client dans `test_anthropic_llm_re
   - recherche exhaustive numpy, prévue pour un petit corpus ;
   - la question est journalisée en clair (à revoir pour une politique de conservation et de données personnelles).
 - **Rapports réels dev** non recalculés après le changement des numéros de téléphone du corpus (D-034).
-- **Runs réels faits sur l'index d'avant D-035**, non relancés.
+- **Un seul run réel par index** : une différence d'un ou deux cas ne se distingue pas du bruit d'échantillonnage du modèle (val-004).
 - **Seuils de pertinence calibrés avant D-035** (FakeLLM 0,40, réel 0,20), sur des vecteurs tronqués et des cosinus hérités. Non re-réglés, car les seuils dev passent ; stale-07 est bloqué à 0,007 sous le seuil du FakeLLM.
 - **Fenêtre de 256 tokens** : la taille des morceaux dépend du modèle ; changer de modèle d'embeddings impose de vérifier sa fenêtre (le contrôle à la construction le fait).

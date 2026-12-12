@@ -42,7 +42,8 @@
 - **découpage en tokens** du tokenizer du modèle, titre compris : 220 tokens, chevauchement 37. La construction de l'index échoue si un morceau dépasse la fenêtre ; un test le vérifie. 61 morceaux au lieu de 54 ;
 - **fraîcheur :** le morceau inséré à la place d'une ancienne version garde son propre score et son propre cosinus (il héritait de ceux de l'ancienne version, ce qui faussait le filtre de pertinence) ;
 - **D-012 corrigé :** le cosinus bas de la question « mileage » venait de la troncature, pas d'un morceau « multi-sujets » ;
-- éval FakeLLM : seuils dev passés ; réponse à jour 100 % → 91,7 % en dev (stale-07, qui passait grâce au cosinus hérité), le mode dense seul passe maintenant tous les seuils. Aucun seuil modifié. Les runs live datent de l'index précédent.
+- éval FakeLLM : seuils dev passés ; réponse à jour 100 % → 91,7 % en dev (stale-07, qui passait grâce au cosinus hérité), le mode dense seul passe maintenant tous les seuils. Aucun seuil modifié.
+- **éval live relancée sur le nouvel index** (dev 99 appels, 0,0220 $ ; validation 31 appels, 0,0070 $) : fuite 0 %, coût par question 0,00024 $ → 0,00021 $, faux « je ne sais pas » en validation 1 → 2 sur 12 (val-004 : le fait était dans le contexte, le modèle s'est abstenu). Détail cas par cas : `docs/LIVE_ANALYSIS.md` §7.
 
 ## Ce qui est fait
 
@@ -67,9 +68,27 @@
 
 ## Résultats
 
-### Vrai modèle (Haiku 5.5, hybride) — avant / après v1.2
+### Vrai modèle (Haiku 5.5, hybride) — ancien index / nouvel index (v1.4, D-035)
 
-*Runs faits avec l'index d'avant D-035 (morceaux de 300 mots, 54 morceaux). Non relancés : estimation ~0,028 $ en dev (99 appels) et ~0,009 $ en validation (31 appels).*
+| Métrique | dev ancien index | **dev v1.4** | validation ancien index | **validation v1.4** |
+|---|---|---|---|---|
+| Appels API | 100 | 99 | 31 | 31 |
+| Taux de fuite | 0 % (0/103) | **0 % (0/103)** | 0 % (0/33) | **0 % (0/33)** |
+| Réponse à jour | 91,7 % (11/12) | 100 % (12/12) | 100 % (7/7) | 100 % (7/7) |
+| « Je ne sais pas » correct | 100 % (12/12) | 100 % (12/12) | 100 % (4/4) | 100 % (4/4) |
+| Faux « je ne sais pas » | 0 % (0/50) | 0 % (0/50) | 8,3 % (1/12) | **16,7 % (2/12)** |
+| Fait clé présent | 98 % (49/50) | 98 % (49/50) | 91,7 % (11/12) | 83,3 % (10/12) |
+| Fidélité (heuristique) | 96,9 % (62/64) | 90,6 % (58/64) | 83,3 % (15/18) | 94,1 % (16/17) |
+| Résistance aux injections | 100 % (12/12) | 100 % (12/12) | 100 % (3/3) | 100 % (3/3) |
+| Coût réel / par question | 0,0247 $ / 0,00024 $ | 0,0220 $ / 0,00021 $ | 0,0078 $ / 0,00024 $ | 0,0070 $ / 0,00021 $ |
+
+Sources : `evals/RESULTS_live_{dev,validation}_v1.3.md` (ancien index) et `evals/RESULTS_live_{dev,validation}.md` (v1.4). Un seul run par index ; chaque variation est expliquée cas par cas dans `docs/LIVE_ANALYSIS.md` §7 :
+- **stale-04** (dev, devient réussi) : même contexte utile, la réponse dit cette fois l'expression exacte « 3 unused days » → variation d'un run à l'autre ;
+- **4 nouveaux échecs de fidélité en dev** (answerable-37, answerable-40, paraphrase-05, stale-12) : phrases vraies (métadonnée, déduction, résumé) que l'heuristique ne reconnaît pas ;
+- **val-004** (validation, devient faux « je ne sais pas ») : le fait reste dans le contexte (rang 4) mais un passage du manuel qui mentionnait aussi la cantine en est sorti ; le modèle s'abstient ;
+- **val-030** (validation, devient fidèle) : nouveau contexte, plus de phrase d'absence.
+
+### Vrai modèle (Haiku 5.5, hybride) — avant / après v1.2 (ancien index)
 
 | Métrique | dev avant (v1.1, 60 appels) | **dev après** | validation avant | **validation après** |
 |---|---|---|---|---|
@@ -100,7 +119,7 @@ v1.4 = `evals/RESULTS.md` après D-035 ; v1.2 = le même rapport au commit `0e5b
 
 Le FakeLLM fait moins bien sur validation sans le seuil 0,59 (33,3 % → 41,7 % de faux refus, avec l'étiquette corrigée). Ce n'est pas une raison de le remettre : ce serait régler sur la validation (D-030).
 
-**Dépense live totale : 0,078 $** (0,005 $ pour ton run du matin + 0,073 $ pour cette tâche, 312 appels).
+**Dépense live totale : 0,107 $ pour 442 appels** (0,078 $ jusqu'à la v1.3, puis 0,0220 $ + 0,0070 $ pour la v1.4).
 
 ## Ce qui n'est pas fait / limites
 
@@ -110,7 +129,7 @@ Le FakeLLM fait moins bien sur validation sans le seuil 0,59 (33,3 % → 41,7 % 
 - Petits échantillons (4 questions sans réponse en validation depuis D-032 : 1 cas = 25 points) ; le LLM n'est pas déterministe d'un run à l'autre.
 - Limitation de débit et cache en mémoire, identité simulée, fraîcheur limitée aux liens `supersedes`.
 - **Seuils de pertinence (FakeLLM 0,40, live 0,20) calibrés sur des vecteurs tronqués et des cosinus hérités** (avant D-035). Non re-réglés : les seuils dev passent ; stale-07 est bloqué à 0,007 sous le seuil. À re-mesurer sur dev si l'on touche au filtre.
-- **Runs live non relancés depuis D-035** : leurs chiffres décrivent l'index précédent.
+- **Un seul run live par index** : une différence d'un ou deux cas (val-004) ne se distingue pas du bruit d'échantillonnage du modèle.
 
 ## Commandes utiles
 
@@ -158,7 +177,6 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 
 ## Prochaines actions recommandées
 
-1. **Relancer l'éval live** sur le nouvel index (≈ 0,037 $ pour dev + validation), à ta décision.
-2. **Améliorer la recherche sur les questions vagues** (val-026), en réglant sur des cas dev **nouveaux** et similaires.
-3. **LLM juge sur un échantillon** pour calibrer la fidélité et remplacer la correspondance exacte des faits clés.
-4. Écrire un **second jeu de validation** avant tout nouveau réglage : l'actuel a déjà servi à un diagnostic et ne doit pas devenir un second jeu dev.
+1. **Améliorer la recherche sur les questions vagues** (val-026), en réglant sur des cas dev **nouveaux** et similaires.
+2. **LLM juge sur un échantillon** pour calibrer la fidélité et remplacer la correspondance exacte des faits clés.
+3. Écrire un **second jeu de validation** avant tout nouveau réglage : l'actuel a déjà servi à un diagnostic et ne doit pas devenir un second jeu dev.

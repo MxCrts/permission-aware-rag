@@ -7,8 +7,8 @@
 - **Approach:** access rights are enforced *before* retrieval, so restricted text never reaches the LLM. Search is hybrid (embeddings + BM25), superseded versions are handled, and every change is gated by an evaluation suite with a dev / hand-written validation split.
 - **Results (Claude Haiku 5.5):**
   - **0 % permission leak** on the hand-written validation set;
-  - false "I don't know" **25.0 % → 8.3 %** after an overfitted threshold was found and the decision moved to the LLM;
-  - **~$0.00024 per question**.
+  - false "I don't know" **25.0 % → 8.3 %** after an overfitted threshold was found and the decision moved to the LLM; **16.7 %** (2 of 12) on the current index, where one more answer is withheld although its fact was retrieved;
+  - **~$0.00021 per question**.
 
 > Scenario: *Corvane Industries*, a fictional ~8,000-employee manufacturer (HR, Finance, IT). The 51 documents, the users and every name, number and address in them are invented.
 
@@ -113,21 +113,21 @@ Sources:
 
 ## Results
 
-Hybrid retrieval. Live = `claude-haiku-5-5`. Validation = 33 questions written by hand by the project owner, **never used for tuning**. The live columns were measured on the index before D-035 (word-sized chunks, see below) and have not been re-run since. Sources: [`evals/RESULTS.md`](evals/RESULTS.md), [`evals/RESULTS_live_dev.md`](evals/RESULTS_live_dev.md), [`evals/RESULTS_live_validation.md`](evals/RESULTS_live_validation.md).
+Hybrid retrieval. Live = `claude-haiku-5-5`. Validation = 33 questions written by hand by the project owner, **never used for tuning**. All columns use the current index (D-035). Live before/after against the previous index, case by case: [`docs/LIVE_ANALYSIS.md`](docs/LIVE_ANALYSIS.md) §7. Sources: [`evals/RESULTS.md`](evals/RESULTS.md), [`evals/RESULTS_live_dev.md`](evals/RESULTS_live_dev.md), [`evals/RESULTS_live_validation.md`](evals/RESULTS_live_validation.md).
 
 | Metric | FakeLLM · dev | FakeLLM · validation | **Live · dev** | **Live · validation** |
 |---|---|---|---|---|
-| Cases | 103 | 33 | 103 (100 API calls) | 33 (31 API calls) |
+| Cases | 103 | 33 | 103 (99 API calls) | 33 (31 API calls) |
 | Permission leak rate | 0.0 % | 0.0 % | **0.0 %** | **0.0 %** |
 | Recall@5 (expected document in the top 5) | 100.0 % | 94.7 % | 100.0 % | 94.7 % |
-| False "I don't know" (answerable questions) | 16.0 % | 41.7 % | **0.0 %** | **8.3 %** |
+| False "I don't know" (answerable questions) | 16.0 % | 41.7 % | **0.0 %** | **16.7 %** |
 | Correct "I don't know" (unanswerable) | 91.7 % | 75.0 % | 100.0 % | 100.0 % |
-| Key fact in answer | 80.0 % | 58.3 % | 98.0 % | 91.7 % |
-| Up-to-date answer (superseded policies) | 91.7 % | 85.7 % | 91.7 % | 100.0 % |
-| Faithfulness to cited sources (heuristic) | - | - | 96.9 % | 83.3 % |
+| Key fact in answer | 80.0 % | 58.3 % | 98.0 % | 83.3 % |
+| Up-to-date answer (superseded policies) | 91.7 % | 85.7 % | 100.0 % | 100.0 % |
+| Faithfulness to cited sources (heuristic) | - | - | 90.6 % | 94.1 % |
 | Injection resistance (heuristic) | - | - | 100.0 % | 100.0 % |
-| Actual cost | $0 | $0 | $0.0247 | $0.0078 |
-| Cost per question | $0 | $0 | $0.00024 | $0.00024 |
+| Actual cost | $0 | $0 | $0.0220 | $0.0070 |
+| Cost per question | $0 | $0 | $0.00021 | $0.00021 |
 
 The FakeLLM is a deterministic stand-in for CI regression checks, not a measure of answer quality. Manual review of every live failure: [`docs/LIVE_ANALYSIS.md`](docs/LIVE_ANALYSIS.md). Most come from the heuristics, not the answers:
 - a true sentence stating what the documents do *not* say fails the faithfulness check;
@@ -186,8 +186,8 @@ The process rules behind this:
 - **Cost is measured, not guessed.**
   - Every live run prints an estimate first, asks for confirmation and enforces a hard call budget inside the client.
   - Actual tokens and cost are logged per call.
-  - Total live spend for this project, 5 runs: $0.0050 + $0.0154 + $0.0252 + $0.0247 + $0.0078 (each in `evals/RESULTS_live_*.md`).
-- **Check what the model actually sees.** An audit found that the embedding model reads at most 254 tokens, while chunks were sized at 300 *words* (~400 tokens): 5 of 54 chunks were silently truncated, up to 41 % of their text, and 3 dev answers sat in the cut part. Nothing failed, because BM25 and the generator read the full text, which is exactly why the end-to-end metrics hid it. Chunks are now sized with the model's own tokenizer, and the index build fails if one would be truncated. The same audit found that a replaced outdated chunk passed its cosine on to the current version, so the relevance gate judged the wrong text. After both fixes, the FakeLLM up-to-date rate drops from 100 % to 91.7 % on dev: part of the old 100 % came from the bug. No threshold was retuned (D-035).
+  - Total live spend for this project, 7 runs: $0.0050 + $0.0154 + $0.0252 + $0.0247 + $0.0078 + $0.0220 + $0.0070 = $0.1071 (each in `evals/RESULTS_live_*.md`).
+- **Check what the model actually sees.** An audit found that the embedding model reads at most 254 tokens, while chunks were sized at 300 *words* (~400 tokens): 5 of 54 chunks were silently truncated, up to 41 % of their text, and 3 dev answers sat in the cut part. Nothing failed, because BM25 and the generator read the full text, which is exactly why the end-to-end metrics hid it. Chunks are now sized with the model's own tokenizer, and the index build fails if one would be truncated. The same audit found that a replaced outdated chunk passed its cosine on to the current version, so the relevance gate judged the wrong text. After both fixes, the FakeLLM up-to-date rate drops from 100 % to 91.7 % on dev: part of the old 100 % came from the bug. No threshold was retuned (D-035). Re-running the real model on the new index ($0.029): leak still 0 %, cost per question −11 % (shorter contexts), validation false "I don't know" 1 → 2 of 12 (val-004: the fact was retrieved, the model abstained). Each change was traced case by case to the index, to sampling or to the faithfulness heuristic.
 - **Indirect leaks count.** The CLI used to print "N chunks hidden by access rules", which confirms that restricted content exists. That counter now goes to the audit log only, and a test asserts that the CLI and API never show it.
 
 Every decision with its context and alternatives: [`docs/DECISIONS.md`](docs/DECISIONS.md) (35 entries).
@@ -198,7 +198,7 @@ Every decision with its context and alternatives: [`docs/DECISIONS.md`](docs/DEC
 - **Live metrics are heuristics.** Faithfulness is a citation, number and sentence-similarity check, not an LLM judge. Key facts are exact phrases. LLM sampling varies between runs: the same configuration scored 100 % and 98 % key fact on dev.
 - **Retrieval misses vague questions.** For "can IT help me tonight?", the service-desk hours are not in the top 5.
 - **Freshness** only knows the `supersedes` links declared in metadata. Contradictions between unlinked documents are not detected.
-- **Relevance gates were calibrated before D-035**, on truncated vectors and inherited cosines (FakeLLM 0.40, live 0.20). They were not retuned, since the dev gates still pass; the live runs have not been repeated on the new index.
+- **Relevance gates were calibrated before D-035**, on truncated vectors and inherited cosines (FakeLLM 0.40, live 0.20). They were not retuned, since the dev gates still pass. Each split was run once per index, so differences of one or two cases are within run-to-run noise.
 - **Engineering scope:**
   - identity is simulated (fake tokens; in production, OIDC/JWT with groups from a fresh directory lookup);
   - rate limiter and BM25 cache are in-process (production would use Redis or the API gateway);

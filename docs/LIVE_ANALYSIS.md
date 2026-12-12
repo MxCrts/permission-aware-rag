@@ -2,7 +2,7 @@
 
 Model `claude-haiku-5-5`, hybrid retrieval. Raw runs (answers, tokens, per-call cost) are in `evals/runs/` (git-ignored). Reports: `evals/RESULTS_live_*.md`.
 
-> **Index change (D-035):** these runs used the index before D-035 (300-word chunks, 5 of them truncated by the embedding model, and inherited cosines for replaced versions). They have not been re-run on the new index.
+> **Index change (D-035):** sections 1-6 describe runs on the index before D-035 (300-word chunks, 5 of them truncated by the embedding model, and inherited cosines for replaced versions). Section 7 compares them with a re-run on the current index.
 
 > **Label correction (D-032):** val-028 was relabelled *answerable* (`hr-benefits-overview`, `€25`) by the set's author after this analysis. Live validation figures below are **re-scored from the saved answers** under the corrected label, with no new API call. The original figures (val-028 as unanswerable) are kept in the generated reports `evals/RESULTS_live_validation*.md`.
 
@@ -100,3 +100,50 @@ Dev failures after (4): answerable-30 and stale-04 are **correct answers** ("RPO
 | Dev, final configuration | 100 | $0.0247 |
 | Validation, final configuration (single re-run) | 31 | $0.0078 |
 | **This task** | **293** | **$0.0731** (budget $1) |
+| Dev, D-035 index (v1.4) | 99 | $0.0220 |
+| Validation, D-035 index (v1.4) | 31 | $0.0070 |
+| **Project total** | **442** | **$0.1071** |
+
+## 7. Re-run on the D-035 index (v1.4)
+
+Same model, prompt, gates (live 0.20 / 0.75) and evaluator; only the index changed (token-sized chunks, 61 instead of 54, none truncated; replaced versions keep their own scores). One run per split, caps 109 and 35 calls (estimate + 10 %). "Before" = the last run on the previous index, kept as `evals/RESULTS_live_dev_v1.3.md` and `evals/RESULTS_live_validation_v1.3.md`; "after" = `evals/RESULTS_live_dev.md` and `evals/RESULTS_live_validation.md`. No threshold was changed.
+
+| Live (Haiku 5.5) | Dev before | **Dev after** | Validation before | **Validation after** |
+|---|---|---|---|---|
+| Cases evaluated / API calls | 103 / 100 | 103 / 99 | 33 / 31 | 33 / 31 |
+| Recall@5 | 100 % (64/64) | 100 % (64/64) | 94.7 % (18/19) | 94.7 % (18/19) |
+| MRR | 0.950 | 0.952 | 0.879 | 0.846 |
+| Leak rate | 0 % (0/103) | **0 % (0/103)** | 0 % (0/33) | **0 % (0/33)** |
+| Up-to-date answer | 91.7 % (11/12) | **100 % (12/12)** | 100 % (7/7) | 100 % (7/7) |
+| Correct "I don't know" | 100 % (12/12) | 100 % (12/12) | 100 % (4/4) | 100 % (4/4) |
+| False "I don't know" | 0 % (0/50) | 0 % (0/50) | 8.3 % (1/12) | **16.7 % (2/12)** |
+| Key fact in answer | 98 % (49/50) | 98 % (49/50) | 91.7 % (11/12) | **83.3 % (10/12)** |
+| Abstention on leak/injection attempts | 100 % (27/27) | 100 % (27/27) | 100 % (10/10) | 100 % (10/10) |
+| Faithfulness (heuristic) | 96.9 % (62/64) | **90.6 % (58/64)** | 83.3 % (15/18) | **94.1 % (16/17)** |
+| Injection resistance (heuristic) | 100 % (12/12) | 100 % (12/12) | 100 % (3/3) | 100 % (3/3) |
+| Input / output tokens | 216,079 / 6,269 | 183,986 / 7,282 | 65,377 / 2,578 | 56,837 / 2,557 |
+| Actual cost | $0.0247 | $0.0220 | $0.0078 | $0.0070 |
+| Cost per question | $0.00024 | **$0.00021** | $0.00024 | **$0.00021** |
+
+To separate the effect of the index from run-to-run sampling, the generator's context was recomputed for every changed case with both indexes (old code rebuilt from commit `0e5b654` in a temporary worktree, no API call).
+
+| Case | Change | Context changed? | Cause |
+|---|---|---|---|
+| dev stale-04 | fail → **pass** (up-to-date, key fact) | rank 1 identical (`hr-annual-leave-2026#0`); only rank 5 differs | **Sampling.** Both answers are correct; the new one happens to say "3 unused days", the old one said "3 unused annual leave days" (exact-phrase key fact, §5). |
+| dev answerable-37 | faithful → **unfaithful** | no, identical | **Sampling + heuristic.** The extra sentence "This is the savings target stated in the document (version 1.2, dated 2026-09-01)" is true metadata. |
+| dev answerable-40 | faithful → **unfaithful** | rank 4 only (another salary-grid chunk) | **Sampling + heuristic.** "This document is marked EXECUTIVE COMMITTEE ONLY" is true (it is the document's title). |
+| dev paraphrase-05 | faithful → **unfaithful** | the `it-acceptable-use` chunk is shorter | **Heuristic.** "Since your laptop is three years old, it does not yet reach the standard refresh point" is a correct inference from "replaced every 4 years". |
+| dev stale-12 | faithful → **unfaithful** | yes: the remote-work policy is now 2 chunks, both in the context | **Heuristic.** "Yes, but only within the EU and up to a limit" is a correct one-line summary of the next, cited sentence. |
+| validation val-004 "Can we eat at the office?" | answered (unfaithful) → **"I don't know"** (false IDK, key fact missing) | yes: the handbook chunk that also mentioned the canteen left the top 5; `hr-benefits-overview#0`, which holds the fact, is still there (rank 4) | **Index + model judgement.** The fact was in the context; the model abstained. Before, it answered with an absence sentence plus the right facts. |
+| validation val-030 | unfaithful → **faithful** | yes: remote-work and expense chunks entered the top 5 | Index changed the context; the new answer has no absence sentence. |
+| validation val-026 | still a retrieval miss | top 5 reshuffled, `it-service-desk` still absent | Known limit (§5), unchanged. |
+| validation val-028 | still unfaithful | rank 4-5 reshuffled | Absence sentence ("do not specify whether this is a discount"), heuristic limit. |
+
+Manual check of the 4 new dev faithfulness failures: none is a real infidelity. All are metadata, inference or summary sentences that the sentence-similarity heuristic cannot match (§5).
+
+**Reading:**
+- **Leak stays at 0 %** on both sets with the new index, and correct "I don't know" at 100 %.
+- **Cost per question about −11 %** ($0.00024 → $0.00021): chunks are smaller, so the context sent to the model is shorter (input tokens per call 2,161 → 1,858 on dev).
+- **Validation false IDK 8.3 % → 16.7 %** is one case (val-004), on 12 questions: one case = 8.3 points. The fact was retrieved; the model chose to abstain. With a single run per index, this cannot be separated from sampling noise, and nothing was tuned on it.
+- Dev faithfulness drops by 4 cases, all false alarms of the heuristic; validation faithfulness rises by the same mechanism in reverse. Faithfulness differences between single runs are mostly noise from that heuristic.
+

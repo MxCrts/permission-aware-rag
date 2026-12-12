@@ -280,7 +280,7 @@ Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque p
   - résultat : sans filtre, le modèle refuse déjà seul les 12 questions sans réponse et ne fuit rien.
   - Donc **on laisse le LLM décider**, derrière un filtre très lâche (0,20), choisi loin du « coude » de la courbe (0,30) pour ne pas re-coller au jeu dev.
   - Le seuil 0,59 est supprimé.
-- **Effet mesuré une seule fois sur validation :** faux « je ne sais pas » de 25,0 % à **8,3 %** (chiffres recalculés après la correction d'étiquette de val-028, D-032), fuite toujours 0 %, coût **0,00024 $ par question**.
+- **Effet mesuré une seule fois sur validation :** faux « je ne sais pas » de 25,0 % à **8,3 %** (chiffres recalculés après la correction d'étiquette de val-028, D-032), fuite toujours 0 %, coût **0,00024 $ par question**. Sur le nouvel index (v1.4, D-035) : 16,7 % (2 sur 12 : le modèle s'abstient sur val-004 alors que le fait est dans son contexte), fuite 0 %, 0,00021 $ par question.
 - **Honnêteté :** sans le seuil 0,59, le FakeLLM fait moins bien sur validation (33 % → 42 %). On ne le remet pas : ce serait régler sur la validation. Le FakeLLM n'est plus qu'un outil de non-régression pour la CI.
 
 **Question recruteur :** « Qu'est-ce que le jeu de validation vous a appris ? »
