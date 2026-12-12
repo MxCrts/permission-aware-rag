@@ -41,10 +41,11 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
 - **Decision:** no. Both cases return the same `IDK_MESSAGE`; the system prompt also tells the live model not to speculate about other documents.
 - **Consequence:** the assistant never confirms that a restricted document exists (e.g. a restructuring plan). Less helpful for legitimate users who should request access - mitigation for v2: a generic "if you think you should have access, contact your manager" footer.
 
-### D-008 - Chunking: paragraph-aware, 300 words, 50 words overlap
+### D-008 - Chunking: paragraph-aware, 300 words, 50 words overlap *(size unit superseded by D-035)*
 - **Context:** the brief asks for ~300-500 words with overlap. Most documents are 100-300 words.
 - **Decision:** pack whole paragraphs up to 300 words, carry the last ≤ 50 words (whole paragraphs when possible) into the next chunk; split oversized paragraphs by line then by word. The title is prepended to the indexed text (not to the displayed text). Line structure is preserved (headings, table rows).
 - **Consequence:** 51 documents → 54 chunks: 49 documents are a single chunk (good: a policy answer is rarely split); only the two longest are split: `hr-employee-handbook` (3 chunks) and `fin-expense-policy-2026` (2 chunks). Smaller chunks would raise dense similarity on long documents but fragment answers.
+- **Later finding (D-035):** a word count is not what the embedding model limits. 300 words are ~380-430 tokens, and all-MiniLM-L6-v2 embeds at most 254 content tokens, so 5 of these 54 chunks were silently truncated. Chunk size is now measured in the model's tokens.
 
 ### D-009 - Embeddings: all-MiniLM-L6-v2, normalised, brute-force numpy
 - **Decision:** as required. Embeddings are L2-normalised, cosine = dot product. Persisted as `data/index/embeddings.npy` + `chunks.json` + `manifest.json` with a fingerprint of corpus bytes + chunking settings + an `INDEX_FORMAT_VERSION`.
@@ -59,11 +60,12 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
 - **Context:** stale documents contradict the current ones (remote days, leave, expenses, passwords, mobile devices).
 - **Options:** date-decay in the score · keep both versions and let the LLM choose · explicit supersession links.
 - **Decision:** `supersedes` metadata, chains resolved to the latest version at ingestion. At query time, a superseded chunk that would enter the top-k is dropped if the user can read the latest version; the latest version's best chunk (by keyword overlap) is inserted at that rank, and a "version conflict" notice is attached and shown. If the newer version is *not* readable, the old chunk is kept with a generic warning that does not name the newer document.
-- **Consequence:** deterministic and explainable; never silently mixes versions. Contradictions between unrelated documents are not detected (limitation). Every source shows its date and version.
+- **Consequence:** deterministic and explainable; never silently mixes versions. Since D-035 the inserted chunk carries its own score and cosine, not the old chunk's. Contradictions between unrelated documents are not detected (limitation). Every source shows its date and version.
 
 ### D-012 - Relevance gate before generation *(autonomous, calibrated)*
 - **Context:** we need "I don't know" when the answer is absent, and we don't want to pay for an LLM call on off-topic questions.
-- **First attempt:** dense-only gate (cosine of best chunk ≥ 0.40). Failed on long multi-topic chunks: "What is the mileage rate?" had cosine 0.23 with the expense policy although BM25 ranked it first.
+- **First attempt:** dense-only gate (cosine of best chunk ≥ 0.40). It failed on "What is the mileage rate?": cosine 0.23 with the expense policy although BM25 ranked it first.
+- **Correction (D-035):** this was first explained as a "long multi-topic chunk" effect. The real cause was **truncation**: the "6. Mileage" section lay beyond the 256-token window of the embedding model, so it was not in the chunk's vector at all. The keyword branch below therefore partly compensated for a truncation bug that had not been identified. The 0.40 threshold was also set on those truncated vectors.
 - **Decision:** call the generator if best cosine ≥ 0.40 **or** one retrieved chunk contains ≥ 75 % of the question's keywords.
 - **Consequence:** 92 % correct "I don't know" with 16 % false "I don't know" (mostly FakeLLM limits, see D-015). Thresholds were tuned on the same eval set they are measured on: a held-out set is needed before trusting these numbers on a new corpus.
 
@@ -80,7 +82,7 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
 | idk_accuracy | 91.7 % | ≥ 85 % | Same small-sample logic (12 cases). |
 | false_idk_rate | 16 % | ≤ 20 % | Guards against "safe but useless" (gate too strict). Loose because FakeLLM is lexical. |
 | answer_accuracy | 80 % | ≥ 75 % | Regression guard for the deterministic pipeline, not a quality claim. |
-| retrieval_p95_ms | 40.9 ms (latest dev report, FakeLLM) | ≤ 100 ms | Generous for slower CI machines; still catches an accidental O(N²) or a model reload per query. |
+| retrieval_p95_ms | 14.3 ms (latest dev report, FakeLLM) | ≤ 100 ms | Generous for slower CI machines; still catches an accidental O(N²) or a model reload per query. |
 - **Consequence:** `run_evals.py` exits 1 on any miss for the hybrid configuration. Baselines are reported but not gated (BM25-only currently fails three gates, dense-only one - that is the point of the comparison).
 
 ### D-015 - Paraphrase cases added before tuning *(autonomous)*
@@ -236,3 +238,26 @@ Short format: **Context → Options → Decision → Consequence.** Decisions ma
   - Dev live reports were **not** re-scored, because the corpus phone numbers changed after those answers were produced.
   - `live_gate_sweep.py --out` writes `evals/RESULTS_live_gate_sweep.md`.
   - The README now quotes only figures found in `evals/RESULTS*.md`, or components of them.
+
+---
+
+## v1.4 - embedding window and freshness scores
+
+### D-035 - Chunk size in embedding-model tokens, window check at build time, inserted versions keep their own scores
+- **Context:** an audit of the index found two measurement bugs that the end-to-end metrics hid.
+  - *Truncation.* The sentence-transformers model loaded by `Embedder` has `max_seq_length = 256`, i.e. 254 content tokens after `[CLS]`/`[SEP]`; the tokenizer alone reports 512, which is not the limit applied. Chunks were sized in **words** (D-008): 300 words are ~380-430 tokens. 5 of the 54 chunks were truncated: `fin-expense-policy-2026#0` 41.3 % of its tokens, `hr-employee-handbook#0` 34.0 %, `hr-employee-handbook#1` 33.7 %, `it-acceptable-use#0` 29.8 %, `hr-salary-grid-2026#0` 18.3 %. The answers to 3 dev questions sat in a cut part (answerable-05 probation, stale-11 mileage, answerable-25 phishing); none in validation. Nothing failed because BM25 and the generator receive the full text: only the dense vector was blind.
+  - *Inherited cosine.* When freshness replaced an outdated chunk by the current version, the inserted chunk took the old chunk's fused score and cosine. The relevance gate and the logs therefore judged the old text, not the one sent to the model (stale-11: gate saw 0.51 from the 2023 version; the 2026 chunk's own cosine was 0.386).
+- **Options:** raise `max_seq_length` to 512 (the architecture allows it, but the model would embed text longer than the length it was tuned for; not measured here) · a smaller word count (no guarantee: tokens per word vary with numbers, € amounts and tables) · size chunks with the embedding model's own tokenizer and check the window at build time.
+- **Decision:**
+  - `chunk_size_tokens = 220`, `chunk_overlap_tokens = 37` (`config.py`). The bound applies to the **indexed** text, title line included (`Chunk.index_text`), counted with the tokenizer of `Settings.embedding_model` (`index.token_counter`). 220 leaves a 34-token margin under the 254-token window; the overlap keeps the v1.0 ratio (50/300 = 1/6). The values were chosen from the window, not tuned on any eval set.
+  - `HybridIndex.build` raises `IngestionError` if any chunk exceeds the window read from the loaded model (`Embedder.max_content_tokens`), before embedding anything. `INDEX_FORMAT_VERSION` 2 → 3 forces a rebuild.
+  - Freshness: the inserted chunk carries **its own** result. If it is among the candidates, its fused score, retriever ranks and cosine are used; otherwise its fused score is 0 (it was in neither candidate pool) and its cosine is computed (0 in the BM25-only baseline, which never uses embeddings). It is still inserted at the old chunk's rank (D-011).
+  - Tests: `test_indexed_chunks_fit_the_embedding_window` (every indexed chunk fits the loaded model's window), `test_index_build_refuses_chunks_longer_than_the_window`, `test_inserted_current_version_keeps_its_own_score_and_similarity` (3 modes; fails on the previous code).
+- **Consequence** (FakeLLM, `evals/RESULTS.md`; "before" = the same report at commit `0e5b654`):
+  - 51 documents → **61 chunks** (54 before), at most 220 tokens each; 5 documents are split (handbook 5, expense policy 2026 3, salary grid 3, acceptable use 2, remote work 2026 2).
+  - Dev, hybrid: all gates pass. Recall@5 100 %, MRR 0.950 → 0.952, false IDK 16 %, key fact 80 %, leak 0 %. **Up-to-date answers 100 % → 91.7 %** (still ≥ 90 %): stale-07 is now blocked by the FakeLLM gate. Its right chunk ranks first, but its own cosine is 0.393 (< 0.40) and keyword coverage 0.67 (< 0.75). Before, it passed on the 2023 version's inherited cosine. The previous 100 % was partly an artefact of the bug.
+  - Dev, dense only: recall@5 96.9 % → 98.4 %, key fact 74 % → 78 %; it now passes every gate. answerable-05: cosine 0.293 → 0.685, rank 2 → 1, fact found.
+  - Dev, BM25 only: up-to-date 75 % → 66.7 % (stale-11: the smaller chunk no longer contains "reimbursement", keyword coverage 0.60 < 0.75).
+  - Validation, hybrid (measured, nothing tuned on it): leak 0 %; up-to-date 100 % → 85.7 %, MRR 0.879 → 0.846. val-011: a smaller acceptable-use chunk now outranks the mobile-device policy and the extractive FakeLLM quotes it.
+  - **Not changed:** the FakeLLM gate (0.40 / 0.75) and the live gate (0.20), although both were set with truncated vectors and inherited cosines. Dev gates pass, so there is no dev evidence to retune; stale-07 sits 0.007 under the threshold.
+  - The live reports (`evals/RESULTS_live_*.md`) were produced with the previous index and are labelled as such. Re-running them costs an estimated ~$0.028 on dev (99 calls) and ~$0.009 on validation (31 calls); not run.

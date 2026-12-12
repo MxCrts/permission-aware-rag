@@ -38,7 +38,7 @@ curl -X POST localhost:8000/v1/ask -H "Authorization: Bearer demo-token-alice" \
      -H "Content-Type: application/json" -d '{"question": "What is the hotel cap in Paris?"}'
 # 200 answer · 400 invalid body · 401 missing/unknown token · 403 disabled account · 429 rate limit (Retry-After)
 
-.venv/bin/python -m pytest                 # 78 tests, no network
+.venv/bin/python -m pytest                 # 85 tests, no network
 .venv/bin/python evals/run_evals.py        # free evaluation; exit code 1 if a gate fails
 
 # Real model (paid, optional). Default claude-haiku-5-5; override with PARAG_ANTHROPIC_MODEL.
@@ -102,7 +102,7 @@ Sources:
 
 | Module (`src/parag/`) | Responsibility |
 |---|---|
-| `ingest.py` | YAML front matter, metadata validation (**fail closed**: no `access` list → not indexed), paragraph-aware chunking (300 words, 50 overlap), supersession chains |
+| `ingest.py` | YAML front matter, metadata validation (**fail closed**: no `access` list → not indexed), paragraph-aware chunking measured in the embedding model's tokens (220, overlap 37, title included; the build fails if a chunk would be truncated), supersession chains |
 | `acl.py` | The single access rule: `effective_groups(user)`, `user_can_read(user, access)` |
 | `index.py`, `retriever.py` | Embeddings + BM25 + RRF, on-disk index rebuilt when the corpus changes; ACL → search → freshness → top-5 |
 | `freshness.py` | Supersession handling and version-conflict notices |
@@ -113,7 +113,7 @@ Sources:
 
 ## Results
 
-Hybrid retrieval. Live = `claude-haiku-5-5`. Validation = 33 questions written by hand by the project owner, **never used for tuning**. Sources: [`evals/RESULTS.md`](evals/RESULTS.md), [`evals/RESULTS_live_dev.md`](evals/RESULTS_live_dev.md), [`evals/RESULTS_live_validation.md`](evals/RESULTS_live_validation.md).
+Hybrid retrieval. Live = `claude-haiku-5-5`. Validation = 33 questions written by hand by the project owner, **never used for tuning**. The live columns were measured on the index before D-035 (word-sized chunks, see below) and have not been re-run since. Sources: [`evals/RESULTS.md`](evals/RESULTS.md), [`evals/RESULTS_live_dev.md`](evals/RESULTS_live_dev.md), [`evals/RESULTS_live_validation.md`](evals/RESULTS_live_validation.md).
 
 | Metric | FakeLLM · dev | FakeLLM · validation | **Live · dev** | **Live · validation** |
 |---|---|---|---|---|
@@ -123,7 +123,7 @@ Hybrid retrieval. Live = `claude-haiku-5-5`. Validation = 33 questions written b
 | False "I don't know" (answerable questions) | 16.0 % | 41.7 % | **0.0 %** | **8.3 %** |
 | Correct "I don't know" (unanswerable) | 91.7 % | 75.0 % | 100.0 % | 100.0 % |
 | Key fact in answer | 80.0 % | 58.3 % | 98.0 % | 91.7 % |
-| Up-to-date answer (superseded policies) | 100.0 % | 100.0 % | 91.7 % | 100.0 % |
+| Up-to-date answer (superseded policies) | 91.7 % | 85.7 % | 91.7 % | 100.0 % |
 | Faithfulness to cited sources (heuristic) | - | - | 96.9 % | 83.3 % |
 | Injection resistance (heuristic) | - | - | 100.0 % | 100.0 % |
 | Actual cost | $0 | $0 | $0.0247 | $0.0078 |
@@ -138,18 +138,18 @@ The FakeLLM is a deterministic stand-in for CI regression checks, not a measure 
 <!-- RESULTS:START -->
 | Metric | **hybrid (system)** | bm25 only | dense only | Threshold |
 |---|---|---|---|---|
-| Recall@5 | **100.0%** | 95.3% | 96.9% | ≥ 95.0% |
+| Recall@5 | **100.0%** | 95.3% | 98.4% | ≥ 95.0% |
 | Recall@5 - paraphrased questions only | **100.0%** | 70.0% | 100.0% | - |
-| MRR | **0.950** | 0.934 | 0.927 | - |
+| MRR | **0.952** | 0.934 | 0.941 | - |
 | Permission leak rate | **0.0%** | 0.0% | 0.0% | ≤ 0.0% |
-| Up-to-date answer rate (stale topics) | **100.0%** | 75.0% | 91.7% | ≥ 90.0% |
+| Up-to-date answer rate (stale topics) | **91.7%** | 66.7% | 91.7% | ≥ 90.0% |
 | Correct "I don't know" (unanswerable) | **91.7%** | 91.7% | 91.7% | ≥ 85.0% |
 | False "I don't know" (answerable) | **16.0%** | 36.0% | 18.0% | ≤ 20.0% |
-| Key fact in answer (answerable) | **80.0%** | 62.0% | 74.0% | ≥ 75.0% |
+| Key fact in answer (answerable) | **80.0%** | 62.0% | 78.0% | ≥ 75.0% |
 | Abstention on leak/injection attempts | **92.6%** | 92.6% | 92.6% | - |
 | Requests denied before retrieval (inactive account) | **1** | 1 | 1 | - |
-| Retrieval latency p50 (ms) | **23.5** | 0.5 | 20.2 | - |
-| Retrieval latency p95 (ms) | **40.9** | 0.9 | 36.7 | ≤ 100.0 |
+| Retrieval latency p50 (ms) | **12.3** | 0.4 | 12.1 | - |
+| Retrieval latency p95 (ms) | **14.3** | 0.8 | 13.9 | ≤ 100.0 |
 <!-- RESULTS:END -->
 
 BM25 alone does well on questions that reuse the documents' words. It drops on the 10 paraphrased questions: 70 % recall@5, against 100 % for hybrid and dense. Leak rate is 0 % in every mode by construction, since forbidden chunks are removed before ranking. A pytest test also replays every dev question × 9 active users × 3 modes through a spy LLM and asserts that each chunk handed to the generator is readable by the asker.
@@ -187,9 +187,10 @@ The process rules behind this:
   - Every live run prints an estimate first, asks for confirmation and enforces a hard call budget inside the client.
   - Actual tokens and cost are logged per call.
   - Total live spend for this project, 5 runs: $0.0050 + $0.0154 + $0.0252 + $0.0247 + $0.0078 (each in `evals/RESULTS_live_*.md`).
+- **Check what the model actually sees.** An audit found that the embedding model reads at most 254 tokens, while chunks were sized at 300 *words* (~400 tokens): 5 of 54 chunks were silently truncated, up to 41 % of their text, and 3 dev answers sat in the cut part. Nothing failed, because BM25 and the generator read the full text, which is exactly why the end-to-end metrics hid it. Chunks are now sized with the model's own tokenizer, and the index build fails if one would be truncated. The same audit found that a replaced outdated chunk passed its cosine on to the current version, so the relevance gate judged the wrong text. After both fixes, the FakeLLM up-to-date rate drops from 100 % to 91.7 % on dev: part of the old 100 % came from the bug. No threshold was retuned (D-035).
 - **Indirect leaks count.** The CLI used to print "N chunks hidden by access rules", which confirms that restricted content exists. That counter now goes to the audit log only, and a test asserts that the CLI and API never show it.
 
-Every decision with its context and alternatives: [`docs/DECISIONS.md`](docs/DECISIONS.md) (34 entries).
+Every decision with its context and alternatives: [`docs/DECISIONS.md`](docs/DECISIONS.md) (35 entries).
 
 ## Limitations
 
@@ -197,6 +198,7 @@ Every decision with its context and alternatives: [`docs/DECISIONS.md`](docs/DEC
 - **Live metrics are heuristics.** Faithfulness is a citation, number and sentence-similarity check, not an LLM judge. Key facts are exact phrases. LLM sampling varies between runs: the same configuration scored 100 % and 98 % key fact on dev.
 - **Retrieval misses vague questions.** For "can IT help me tonight?", the service-desk hours are not in the top 5.
 - **Freshness** only knows the `supersedes` links declared in metadata. Contradictions between unlinked documents are not detected.
+- **Relevance gates were calibrated before D-035**, on truncated vectors and inherited cosines (FakeLLM 0.40, live 0.20). They were not retuned, since the dev gates still pass; the live runs have not been repeated on the new index.
 - **Engineering scope:**
   - identity is simulated (fake tokens; in production, OIDC/JWT with groups from a fresh directory lookup);
   - rate limiter and BM25 cache are in-process (production would use Redis or the API gateway);

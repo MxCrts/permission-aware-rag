@@ -7,6 +7,7 @@ Fail-closed rule: a document without a valid, non-empty `access` list is rejecte
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -93,19 +94,35 @@ def _words(text: str) -> int:
     return len(text.split())
 
 
-def _split_long(para: str, size: int) -> list[str]:
-    """Split a paragraph longer than `size` words: by lines first, then by words."""
-    if _words(para) <= size:
+Length = Callable[[str], int]
+
+
+def _pack_words(words: list[str], fits: Callable[[str], bool]) -> list[str]:
+    """Greedily pack words into pieces that each satisfy `fits` (a single word is always kept)."""
+    pieces: list[str] = []
+    current: list[str] = []
+    for w in words:
+        if current and not fits(" ".join(current + [w])):
+            pieces.append(" ".join(current))
+            current = []
+        current.append(w)
+    if current:
+        pieces.append(" ".join(current))
+    return pieces
+
+
+def _split_long(para: str, fits: Callable[[str], bool]) -> list[str]:
+    """Split a paragraph that does not fit: by lines first, then by words."""
+    if fits(para):
         return [para]
     pieces: list[str] = []
     current: list[str] = []
     for line in para.splitlines():
-        if current and _words("\n".join(current + [line])) > size:
+        if current and not fits("\n".join(current + [line])):
             pieces.append("\n".join(current))
             current = []
-        if _words(line) > size:
-            words = line.split()
-            pieces.extend(" ".join(words[i : i + size]) for i in range(0, len(words), size))
+        if not fits(line):
+            pieces.extend(_pack_words(line.split(), fits))
         else:
             current.append(line)
     if current:
@@ -113,36 +130,49 @@ def _split_long(para: str, size: int) -> list[str]:
     return pieces
 
 
-def _tail(text: str, overlap: int) -> str:
-    """Last `overlap` words of a chunk, keeping whole trailing paragraphs when they fit."""
+def _tail(text: str, overlap: int, length: Length = _words) -> str:
+    """Last ~`overlap` units (words or tokens) of a chunk, keeping whole trailing paragraphs when they fit."""
     if overlap <= 0:
         return ""
     kept: list[str] = []
     for para in reversed(_split_paragraphs(text)):
-        if _words("\n\n".join([para] + kept)) > overlap:
+        if length("\n\n".join([para] + kept)) > overlap:
             if not kept:
-                kept = [" ".join(para.split()[-overlap:])]
+                words = para.split()
+                tail: list[str] = []
+                for w in reversed(words):
+                    if tail and length(" ".join([w] + tail)) > overlap:
+                        break
+                    tail.insert(0, w)
+                kept = [" ".join(tail)]
             break
         kept.insert(0, para)
     return "\n\n".join(kept)
 
 
-def chunk_text(body: str, size: int, overlap: int) -> list[str]:
-    """Pack paragraphs into chunks of at most `size` words (line structure preserved).
-    Each chunk after the first starts with the last ~`overlap` words of the previous one,
+def chunk_text(body: str, size: int, overlap: int, length: Length = _words, prefix: str = "") -> list[str]:
+    """Pack paragraphs into chunks with `length(prefix + chunk) <= size` (line structure preserved).
+
+    `length` counts words by default; the index passes the embedding model's token counter and the
+    title as `prefix`, so the text that is actually embedded fits the model window (D-035).
+    Each chunk after the first starts with the last ~`overlap` units of the previous one,
     so a fact cut at a boundary stays retrievable. Oversized paragraphs are split."""
     if overlap >= size:
         raise ValueError("overlap must be smaller than size")
-    units = [piece for para in _split_paragraphs(body) for piece in _split_long(para, size)]
+
+    def fits(text: str) -> bool:
+        return length(prefix + text) <= size
+
+    units = [piece for para in _split_paragraphs(body) for piece in _split_long(para, fits)]
 
     chunks: list[str] = []
     current: list[str] = []
     has_new = False  # does `current` contain anything beyond the overlap?
     for unit in units:
-        if has_new and _words("\n\n".join(current + [unit])) > size:
+        if has_new and not fits("\n\n".join(current + [unit])):
             chunks.append("\n\n".join(current))
-            tail = _tail(chunks[-1], overlap)
-            current = [tail] if tail and _words(tail) + _words(unit) <= size else []
+            tail = _tail(chunks[-1], overlap, length)
+            current = [tail] if tail and fits("\n\n".join([tail, unit])) else []
             has_new = False
         current.append(unit)
         has_new = True
@@ -151,11 +181,15 @@ def chunk_text(body: str, size: int, overlap: int) -> list[str]:
     return chunks
 
 
-def chunk_documents(docs: list[Document], size: int, overlap: int) -> list[Chunk]:
+def chunk_documents(docs: list[Document], size: int, overlap: int, length: Length | None = None) -> list[Chunk]:
+    """Chunk every document. With `length` (a token counter), `size` bounds the INDEXED text, i.e. the
+    title line plus the chunk (`Chunk.index_text`); without it, `size` counts body words only."""
     latest = resolve_supersession(docs)
     chunks: list[Chunk] = []
     for d in docs:
-        for pos, text in enumerate(chunk_text(d.body, size, overlap)):
+        texts = (chunk_text(d.body, size, overlap) if length is None
+                 else chunk_text(d.body, size, overlap, length=length, prefix=f"{d.title}\n"))
+        for pos, text in enumerate(texts):
             chunks.append(
                 Chunk(
                     chunk_id=f"{d.id}#{pos}",

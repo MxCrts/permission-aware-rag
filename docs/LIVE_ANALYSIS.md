@@ -2,6 +2,8 @@
 
 Model `claude-haiku-5-5`, hybrid retrieval. Raw runs (answers, tokens, per-call cost) are in `evals/runs/` (git-ignored). Reports: `evals/RESULTS_live_*.md`.
 
+> **Index change (D-035):** these runs used the index before D-035 (300-word chunks, 5 of them truncated by the embedding model, and inherited cosines for replaced versions). They have not been re-run on the new index.
+
 > **Label correction (D-032):** val-028 was relabelled *answerable* (`hr-benefits-overview`, `€25`) by the set's author after this analysis. Live validation figures below are **re-scored from the saved answers** under the corrected label, with no new API call. The original figures (val-028 as unanswerable) are kept in the generated reports `evals/RESULTS_live_validation*.md`.
 
 **Rule followed:** nothing was tuned on the validation set. Every decision below (gate, FakeLLM threshold, evaluator fixes) was taken on **dev** data. Validation was only diagnosed, then re-measured **once** with the final configuration.

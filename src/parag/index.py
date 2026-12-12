@@ -17,13 +17,30 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from .config import Settings
-from .ingest import chunk_documents, load_documents
+from .ingest import IngestionError, chunk_documents, load_documents
 from .models import Chunk, RetrievedChunk
 from .text import tokenize
 
 MODES = ("hybrid", "bm25", "dense")
 # Bump when chunking or indexing code changes, so stale on-disk indexes are rebuilt.
-INDEX_FORMAT_VERSION = 2
+INDEX_FORMAT_VERSION = 3  # v3: chunking in embedding-model tokens (D-035)
+
+
+@lru_cache(maxsize=4)
+def _tokenizer(model_name: str):
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(model_name)
+
+
+def token_counter(model_name: str):
+    """Number of tokens the embedding model sees for a text, special tokens excluded."""
+    tok = _tokenizer(model_name)
+
+    def count(text: str) -> int:
+        return len(tok(text, add_special_tokens=False)["input_ids"])
+
+    return count
 
 
 class Embedder:
@@ -44,13 +61,27 @@ class Embedder:
         vecs = self._load().encode(texts, batch_size=32, normalize_embeddings=True, show_progress_bar=False)
         return np.asarray(vecs, dtype=np.float32)
 
+    @property
+    def max_content_tokens(self) -> int:
+        """Tokens of text the model actually embeds: max_seq_length minus [CLS] and [SEP].
+        (The tokenizer alone reports 512 for this model; the sentence-transformers config says 256.)"""
+        return int(self._load().max_seq_length) - 2
+
+    def count_tokens(self, text: str) -> int:
+        return token_counter(self.model_name)(text)
+
+
+def check_window(chunks: list[Chunk], count, max_tokens: int) -> list[str]:
+    """Ids of chunks whose indexed text (title + text) would be truncated by the embedding model."""
+    return [c.chunk_id for c in chunks if count(c.index_text) > max_tokens]
+
 
 def corpus_fingerprint(settings: Settings) -> str:
     h = hashlib.sha256()
     for path in sorted(settings.corpus_dir.rglob("*.md")):
         h.update(str(path.relative_to(settings.corpus_dir)).encode())
         h.update(path.read_bytes())
-    h.update(f"v{INDEX_FORMAT_VERSION}|{settings.embedding_model}|{settings.chunk_size_words}|{settings.chunk_overlap_words}".encode())
+    h.update(f"v{INDEX_FORMAT_VERSION}|{settings.embedding_model}|{settings.chunk_size_tokens}|{settings.chunk_overlap_tokens}".encode())
     return h.hexdigest()[:16]
 
 
@@ -66,15 +97,25 @@ class HybridIndex:
         self._bm25_cache: dict[bytes, BM25Okapi] = {}
         self._encode_query = lru_cache(maxsize=1024)(self._encode_query_uncached)
         self.by_doc: dict[str, list[int]] = {}
+        self.chunk_pos: dict[str, int] = {}
         for i, c in enumerate(chunks):
             self.by_doc.setdefault(c.doc_id, []).append(i)
+            self.chunk_pos[c.chunk_id] = i
 
     # ---------- build / persist ----------
     @classmethod
     def build(cls, settings: Settings, embedder: Embedder | None = None) -> "HybridIndex":
         embedder = embedder or Embedder(settings.embedding_model)
         docs = load_documents(settings.corpus_dir)
-        chunks = chunk_documents(docs, settings.chunk_size_words, settings.chunk_overlap_words)
+        # Chunk size is measured with the tokenizer of the configured embedding model, title included.
+        count = token_counter(settings.embedding_model)
+        chunks = chunk_documents(docs, settings.chunk_size_tokens, settings.chunk_overlap_tokens, length=count)
+        if isinstance(embedder, Embedder):  # fail loudly rather than embed truncated text (D-035)
+            too_long = check_window(chunks, count, embedder.max_content_tokens)
+            if too_long:
+                raise IngestionError(
+                    f"{len(too_long)} chunks exceed the embedding window of {embedder.max_content_tokens} tokens: "
+                    f"{too_long[:5]}")
         embeddings = embedder.encode([c.index_text for c in chunks])
         return cls(chunks, embeddings, embedder, settings)
 
@@ -126,6 +167,10 @@ class HybridIndex:
                 self._bm25_cache.clear()
             self._bm25_cache[key] = model
         return model
+
+    def similarity(self, query: str, i: int) -> float:
+        """Cosine similarity between the query and one chunk."""
+        return float(self.embeddings[i] @ self._encode_query(query))
 
     def dense_scores(self, query: str, allowed: np.ndarray) -> np.ndarray:
         """Cosine similarity for allowed chunks only (embeddings are L2-normalised)."""

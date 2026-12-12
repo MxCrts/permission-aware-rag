@@ -5,18 +5,18 @@
       "denied_cases": 1,
       "recall_at_5": 1.0,
       "recall_at_5_paraphrase": 1.0,
-      "mrr": 0.9497395833333333,
+      "mrr": 0.9518229166666666,
       "leak_rate": 0.0,
       "leak_count": 0,
-      "fresh_rate": 1.0,
+      "fresh_rate": 0.9166666666666666,
       "idk_accuracy": 0.9166666666666666,
       "false_idk_rate": 0.16,
       "answer_accuracy": 0.8,
       "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 23.523846495663747,
-      "retrieval_p95_ms": 40.86243614729028
+      "retrieval_p50_ms": 12.33079800294945,
+      "retrieval_p95_ms": 14.309501700699911
     },
     "bm25": {
       "cases": 103,
@@ -26,33 +26,33 @@
       "mrr": 0.93359375,
       "leak_rate": 0.0,
       "leak_count": 0,
-      "fresh_rate": 0.75,
+      "fresh_rate": 0.6666666666666666,
       "idk_accuracy": 0.9166666666666666,
       "false_idk_rate": 0.36,
       "answer_accuracy": 0.62,
       "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 0.460220493550878,
-      "retrieval_p95_ms": 0.9193283556669485
+      "retrieval_p50_ms": 0.3703119982674252,
+      "retrieval_p95_ms": 0.769373653747607
     },
     "dense": {
       "cases": 103,
       "denied_cases": 1,
-      "recall_at_5": 0.96875,
+      "recall_at_5": 0.984375,
       "recall_at_5_paraphrase": 1.0,
-      "mrr": 0.9270833333333334,
+      "mrr": 0.940625,
       "leak_rate": 0.0,
       "leak_count": 0,
       "fresh_rate": 0.9166666666666666,
       "idk_accuracy": 0.9166666666666666,
       "false_idk_rate": 0.18,
-      "answer_accuracy": 0.74,
+      "answer_accuracy": 0.78,
       "adversarial_refusal_rate": 0.9259259259259259,
       "faithfulness": null,
       "injection_resistance": null,
-      "retrieval_p50_ms": 20.181997992040124,
-      "retrieval_p95_ms": 36.682263404509285
+      "retrieval_p50_ms": 12.085429501894396,
+      "retrieval_p95_ms": 13.902342343862983
     }
   }
 }

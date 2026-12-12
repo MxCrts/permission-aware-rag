@@ -36,7 +36,7 @@ C'est ce qu'on appelle un **RAG** (Retrieval-Augmented Generation, « générati
 
 ## 2. L'ingestion et le découpage (chunking)
 
-**Ce que ça fait :** on lit chaque document, on vérifie ses métadonnées, puis on le découpe en **chunks** (« morceaux ») de **300 mots maximum** avec un **chevauchement** de 50 mots entre deux morceaux consécutifs. Chaque morceau garde **toutes** les métadonnées du document (titre, date, version, droits…).
+**Ce que ça fait :** on lit chaque document, on vérifie ses métadonnées, puis on le découpe en **chunks** (« morceaux ») de **220 tokens maximum, titre compris**, avec un **chevauchement** de 37 tokens entre deux morceaux consécutifs. Les tokens sont comptés avec le tokenizer du modèle d'embeddings : c'est l'unité que le modèle lit, pas le mot. Chaque morceau garde **toutes** les métadonnées du document (titre, date, version, droits…).
 
 **Pourquoi découper ?** Pour la recherche : un morceau court et centré sur un sujet est plus facile à retrouver qu'un long document qui parle de tout. Pour le LLM : on lui envoie seulement les passages utiles (moins cher, plus précis).
 
@@ -44,11 +44,13 @@ C'est ce qu'on appelle un **RAG** (Retrieval-Augmented Generation, « générati
 
 **Pourquoi chaque morceau garde les droits ?** Parce que le filtrage des droits se fait **morceau par morceau**. Un morceau sans ses droits serait impossible à protéger.
 
+**Pourquoi des tokens et pas des mots ?** Le modèle d'embeddings ne lit que 254 tokens de texte (sa fenêtre, `max_seq_length` 256 moins deux tokens spéciaux). Au-delà, il **coupe sans prévenir**. Avant la v1.4, les morceaux faisaient 300 mots, soit environ 400 tokens : 5 morceaux sur 54 étaient en partie invisibles pour la recherche par le sens (D-035). Maintenant, la construction de l'index échoue si un morceau dépasse la fenêtre, et un test le vérifie.
+
 **« Fail closed » (« échouer en position fermée ») :** si un document n'a pas de liste `access` valide, on **refuse de l'indexer** et on lève une erreur. L'inverse (« fail open ») serait de le considérer public par défaut — dangereux.
 
 **Question recruteur :** « Comment avez-vous choisi la taille des morceaux ? »
 
-**Bonne réponse :** « Le cahier des charges demandait 300 à 500 mots. Mes documents de politique font souvent 100 à 300 mots, donc j'ai choisi 300 mots en respectant les paragraphes : la plupart des politiques tiennent en un morceau, ce qui évite de couper une réponse en deux, et les longs documents (manuel du salarié, politique de notes de frais) sont découpés. C'est un compromis : des morceaux plus petits améliorent la similarité sémantique mais fragmentent les réponses. Je le validerais en mesurant le recall avec plusieurs tailles. »
+**Bonne réponse :** « D'abord, la contrainte dure : la fenêtre du modèle d'embeddings, 254 tokens de texte. J'avais commencé à 300 mots en respectant les paragraphes, et un audit a montré que c'était trop : 5 morceaux sur 54 étaient tronqués, jusqu'à 41 % du texte, sans qu'aucune métrique ne le voie, parce que BM25 et le LLM lisaient le texte entier. Aujourd'hui je taille en tokens du modèle : 220 tokens titre compris, soit une marge de 34, et un chevauchement de 37 (le même ratio de 1/6 qu'avant). La construction de l'index refuse un morceau trop long. Ensuite, c'est un compromis : des morceaux plus petits sont plus précis pour la recherche par le sens mais fragmentent les réponses. 61 morceaux pour 51 documents : la plupart des politiques tiennent encore en un seul. »
 
 ---
 
@@ -78,7 +80,7 @@ Pas de base vectorielle externe : les embeddings sont dans un tableau **numpy** 
 
 **Question recruteur :** « Pourquoi pas une base vectorielle comme Pinecone ou pgvector ? »
 
-**Bonne réponse :** « Avec 54 morceaux, une recherche exhaustive en numpy prend moins d'une milliseconde ; une base externe ajouterait de l'infrastructure sans bénéfice. Au-delà de ~100 000 morceaux, je passerais à une base vectorielle avec **filtrage natif par métadonnées**, pour garder le filtrage des droits avant la recherche. »
+**Bonne réponse :** « Avec 61 morceaux, une recherche exhaustive en numpy prend moins d'une milliseconde ; une base externe ajouterait de l'infrastructure sans bénéfice. Au-delà de ~100 000 morceaux, je passerais à une base vectorielle avec **filtrage natif par métadonnées**, pour garder le filtrage des droits avant la recherche. »
 
 ---
 
@@ -193,7 +195,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 **Seuils pass/fail** dans `evals/thresholds.yaml` ; le script renvoie un **code d'erreur** si un seuil est raté, ce qui permet de l'utiliser en **CI** (Continuous Integration, « intégration continue » : tests automatiques à chaque modification).
 
-**Résultats (hybride, jeu dev) :** recall@5 100 %, fuite 0 %, réponse à jour 100 %, « je ne sais pas » correct 91,7 %, faux « je ne sais pas » 16 %, fait clé présent 80 %, latence p95 40,9 ms (FakeLLM, `evals/RESULTS.md`). BM25 seul échoue à 3 seuils, la recherche par le sens seule à 1.
+**Résultats (hybride, jeu dev) :** recall@5 100 %, fuite 0 %, réponse à jour 91,7 %, « je ne sais pas » correct 91,7 %, faux « je ne sais pas » 16 %, fait clé présent 80 %, latence p95 14,3 ms (FakeLLM, `evals/RESULTS.md`). BM25 seul échoue à 3 seuils ; la recherche par le sens seule les passe tous depuis la correction de la troncature (D-035).
 
 **Deux corrections honnêtes faites en cours de route** (à raconter en entretien, ça montre de la rigueur) :
 1. Au premier lancement, BM25 seul avait 100 % de recall : mes questions reprenaient trop les mots des documents. J'ai ajouté 10 paraphrases **avant** de regarder leurs résultats.
@@ -211,7 +213,7 @@ Le jeu est **vérifié automatiquement** avant chaque lancement (les documents a
 
 ## 11. Les tests (pytest)
 
-**pytest** est l'outil de tests standard en Python. 78 tests couvrent : le découpage, le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible »), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
+**pytest** est l'outil de tests standard en Python. 85 tests couvrent : le découpage (dont la preuve qu'aucun morceau indexé ne dépasse la fenêtre du modèle), le refus des documents sans droits, le filtrage (dont la preuve qu'aucun morceau interdit n'atteint le LLM), la relecture de l'annuaire à chaque requête, la fraîcheur (y compris le cas « nouvelle version non lisible » et le score propre de la version insérée), le FakeLLM, l'échappement des documents, le code de l'appel Anthropic (avec un faux client, sans réseau), tous les codes HTTP de l'API, et le traitement des comptes désactivés par l'évaluation.
 
 **Question recruteur :** « Quelle est la différence entre vos tests et vos évaluations ? »
 
@@ -253,7 +255,7 @@ J'ai analysé les 8 faux refus un par un (`docs/FALSE_IDK_ANALYSIS.md`). Dans **
 **Bonne réponse :** « Zéro pour l'évaluation quotidienne : elle tourne avec un générateur déterministe, en CI, à chaque push. L'évaluation avec le vrai modèle est budgétée : 50 appels Haiku, environ 92 000 tokens d'entrée, à peu près 1,5 centime. Le script affiche l'estimation et demande confirmation avant d'envoyer quoi que ce soit, puis journalise le coût réel. »
 
 ### 12d. Intégration continue (CI)
-Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 78 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
+Une **GitHub Action** (un robot de GitHub) relance à chaque push et à chaque pull request : l'installation, les 85 tests, puis l'évaluation complète sur le jeu dev. Si un seuil est raté, par exemple une seule fuite, le build devient rouge. Aucune clé d'API n'est configurée ; une étape vérifie même qu'il n'y en a pas. Le badge en haut du README montre l'état.
 
 **Question recruteur :** « Qu'est-ce que la CI protège concrètement ? »
 

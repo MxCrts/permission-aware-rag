@@ -1,6 +1,6 @@
 # État du projet — permission-aware-rag
 
-*Document de référence. Dernière mise à jour : 2026-12-08, v1.3 (dépôt **PUBLIC** depuis le 2026-12-08).*
+*Document de référence. Dernière mise à jour : 2026-12-12, v1.4 (dépôt **PUBLIC** depuis le 2026-12-08).*
 
 ## Résumé
 
@@ -37,14 +37,21 @@
 - README réécrit pour les recruteurs (TL;DR, Quickstart en 3 commandes, résultats, méthodologie, limites, auteur) ;
 - actions GitHub mises à jour (Node 24 : checkout v7, setup-python v7, cache v6, upload-artifact v7) ; licence au format SPDX dans `pyproject.toml`.
 
+**v1.4** (fenêtre du modèle d'embeddings et scores de fraîcheur, D-035) :
+- **troncature découverte par un audit :** le modèle n'encode que 254 tokens de contenu (`max_seq_length` 256), alors que les morceaux étaient taillés à 300 **mots** (~380 à 430 tokens). 5 morceaux sur 54 étaient coupés (jusqu'à 41 % du texte) ; 3 questions dev avaient leur réponse dans la partie coupée, aucune en validation. BM25 et le générateur lisaient le texte entier, ce qui masquait le défaut ;
+- **découpage en tokens** du tokenizer du modèle, titre compris : 220 tokens, chevauchement 37. La construction de l'index échoue si un morceau dépasse la fenêtre ; un test le vérifie. 61 morceaux au lieu de 54 ;
+- **fraîcheur :** le morceau inséré à la place d'une ancienne version garde son propre score et son propre cosinus (il héritait de ceux de l'ancienne version, ce qui faussait le filtre de pertinence) ;
+- **D-012 corrigé :** le cosinus bas de la question « mileage » venait de la troncature, pas d'un morceau « multi-sujets » ;
+- éval FakeLLM : seuils dev passés ; réponse à jour 100 % → 91,7 % en dev (stale-07, qui passait grâce au cosinus hérité), le mode dense seul passe maintenant tous les seuils. Aucun seuil modifié. Les runs live datent de l'index précédent.
+
 ## Ce qui est fait
 
 | Brique | État | Où |
 |---|---|---|
 | Corpus fictif (51 docs) + annuaire (10 utilisateurs) | ✅ | `data/` |
-| Ingestion « fail closed », découpage 300/50 mots | ✅ | `ingest.py` |
+| Ingestion « fail closed », découpage en tokens du modèle (220 / 37, titre compris), contrôle de la fenêtre à la construction | ✅ v1.4 | `ingest.py`, `index.py` |
 | Index hybride persistant, filtrage des droits avant recherche | ✅ | `index.py`, `acl.py`, `retriever.py` |
-| Fraîcheur (remplacement + avertissement de conflit) | ✅ | `freshness.py` |
+| Fraîcheur (remplacement + avertissement de conflit ; scores propres du morceau inséré) | ✅ v1.4 | `freshness.py` |
 | Filtre de pertinence : FakeLLM 0,40 / 75 % ; **live 0,20 / 75 %** | ✅ v1.2 | `config.py`, `pipeline.py` |
 | FakeLLM extractif (seuil 0,59 retiré) = outil de non-régression CI | ✅ v1.2 | `llm.py` |
 | AnthropicLLM : Haiku 5.5 par défaut, suivi tokens/coût, plafond d'appels | ✅ **lancé en réel** (5 runs) | `llm.py` |
@@ -55,12 +62,14 @@
 | Analyses : faux refus v1.1, éval live v1.2 | ✅ | `docs/FALSE_IDK_ANALYSIS.md`, `docs/LIVE_ANALYSIS.md` |
 | CI GitHub Actions : scan de secrets (gitleaks, tout l'historique) + pytest + éval dev FakeLLM, sans clé | ✅ v1.3 | `.github/workflows/ci.yml`, `.gitleaks.toml` |
 | Re-calcul hors ligne des runs live (sans appel) | ✅ v1.3 | `scripts/rescore_live.py` |
-| Tests pytest | ✅ 78 verts | `tests/` |
-| Docs : README (orienté recruteur), DECISIONS (34), EXPLICATIONS_FR, ETAT | ✅ v1.3 | racine, `docs/` |
+| Tests pytest | ✅ 85 verts | `tests/` |
+| Docs : README (orienté recruteur), DECISIONS (35), EXPLICATIONS_FR, ETAT, FICHE_TECHNIQUE | ✅ v1.4 | racine, `docs/` |
 
 ## Résultats
 
 ### Vrai modèle (Haiku 5.5, hybride) — avant / après v1.2
+
+*Runs faits avec l'index d'avant D-035 (morceaux de 300 mots, 54 morceaux). Non relancés : estimation ~0,028 $ en dev (99 appels) et ~0,009 $ en validation (31 appels).*
 
 | Métrique | dev avant (v1.1, 60 appels) | **dev après** | validation avant | **validation après** |
 |---|---|---|---|---|
@@ -78,14 +87,16 @@
 
 ### FakeLLM (gratuit, CI)
 
-| Métrique | dev v1.1 (seuil 0,59) | **dev v1.2** | validation v1.1 | validation v1.2 | Seuil CI (dev) |
-|---|---|---|---|---|---|
-| Recall@5 | 100 % | 100 % | 94,4 % | 94,4 % | ≥ 95 % |
-| Taux de fuite | 0 % | 0 % | 0 % | 0 % | = 0 % (aussi validation) |
-| Réponse à jour | 100 % | 100 % | 100 % | 100 % | ≥ 90 % |
-| « Je ne sais pas » correct | 91,7 % | 91,7 % | 75 % | 75 % | ≥ 85 % |
-| Faux « je ne sais pas » | 12 % | 16 % | 33,3 % | 41,7 % | ≤ 20 % |
-| Fait clé présent | 82 % | 80 % | 66,7 % | 58,3 % | ≥ 75 % |
+| Métrique | dev v1.1 (seuil 0,59) | dev v1.2 | **dev v1.4** | validation v1.1 | validation v1.2 | **validation v1.4** | Seuil CI (dev) |
+|---|---|---|---|---|---|---|---|
+| Recall@5 | 100 % | 100 % | 100 % | 94,4 % | 94,7 % | 94,7 % | ≥ 95 % |
+| Taux de fuite | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % | = 0 % (aussi validation) |
+| Réponse à jour | 100 % | 100 % | **91,7 %** | 100 % | 100 % | **85,7 %** | ≥ 90 % |
+| « Je ne sais pas » correct | 91,7 % | 91,7 % | 91,7 % | 75 % | 75 % | 75 % | ≥ 85 % |
+| Faux « je ne sais pas » | 12 % | 16 % | 16 % | 33,3 % | 41,7 % | 41,7 % | ≤ 20 % |
+| Fait clé présent | 82 % | 80 % | 80 % | 66,7 % | 58,3 % | 58,3 % | ≥ 75 % |
+
+v1.4 = `evals/RESULTS.md` après D-035 ; v1.2 = le même rapport au commit `0e5b654`. La baisse « réponse à jour » vient de cas qui passaient grâce au cosinus hérité de l'ancienne version (dev : stale-07) ou d'un nouveau classement (validation : val-011). Aucun réglage fait : explications dans D-035.
 
 Le FakeLLM fait moins bien sur validation sans le seuil 0,59 (33,3 % → 41,7 % de faux refus, avec l'étiquette corrigée). Ce n'est pas une raison de le remettre : ce serait régler sur la validation (D-030).
 
@@ -98,6 +109,8 @@ Le FakeLLM fait moins bien sur validation sans le seuil 0,59 (33,3 % → 41,7 % 
 - Résidu D-028 : l'avertissement « 'X' est marqué comme remplacé » révèle qu'une version plus récente existe quand elle est illisible (sans titre ni contenu). Gardé volontairement.
 - Petits échantillons (4 questions sans réponse en validation depuis D-032 : 1 cas = 25 points) ; le LLM n'est pas déterministe d'un run à l'autre.
 - Limitation de débit et cache en mémoire, identité simulée, fraîcheur limitée aux liens `supersedes`.
+- **Seuils de pertinence (FakeLLM 0,40, live 0,20) calibrés sur des vecteurs tronqués et des cosinus hérités** (avant D-035). Non re-réglés : les seuils dev passent ; stale-07 est bloqué à 0,007 sous le seuil. À re-mesurer sur dev si l'on touche au filtre.
+- **Runs live non relancés depuis D-035** : leurs chiffres décrivent l'index précédent.
 
 ## Commandes utiles
 
@@ -145,6 +158,7 @@ set -a; . ./.env; set +a                                     # charge ANTHROPIC_
 
 ## Prochaines actions recommandées
 
-1. **Améliorer la recherche sur les questions vagues** (val-026), en réglant sur des cas dev **nouveaux** et similaires.
-2. **LLM juge sur un échantillon** pour calibrer la fidélité et remplacer la correspondance exacte des faits clés.
-3. Écrire un **second jeu de validation** avant tout nouveau réglage : l'actuel a déjà servi à un diagnostic et ne doit pas devenir un second jeu dev.
+1. **Relancer l'éval live** sur le nouvel index (≈ 0,037 $ pour dev + validation), à ta décision.
+2. **Améliorer la recherche sur les questions vagues** (val-026), en réglant sur des cas dev **nouveaux** et similaires.
+3. **LLM juge sur un échantillon** pour calibrer la fidélité et remplacer la correspondance exacte des faits clés.
+4. Écrire un **second jeu de validation** avant tout nouveau réglage : l'actuel a déjà servi à un diagnostic et ne doit pas devenir un second jeu dev.

@@ -1,6 +1,6 @@
 # Fiche technique — permission-aware-rag
 
-*Relevé factuel du code et des rapports au commit `21b0b92` (v1.3), le 2026-12-11. Chaque point donne le fichier et la fonction où il se trouve. Les chiffres viennent de `evals/RESULTS*.md`, de `evals/results.json` et des runs enregistrés dans `evals/runs/` (non versionnés). Les numérateurs et dénominateurs sont reconstitués à partir des effectifs par catégorie et des listes de cas en échec.*
+*Relevé factuel du code et des rapports au commit `21b0b92` (v1.3), le 2026-12-11 ; mis à jour pour la v1.4 (D-035) le 2026-12-12. Chaque point donne le fichier et la fonction où il se trouve. Les chiffres viennent de `evals/RESULTS*.md`, de `evals/results.json` et des runs enregistrés dans `evals/runs/` (non versionnés). Les numérateurs et dénominateurs sont reconstitués à partir des effectifs par catégorie et des listes de cas en échec.*
 
 Paquet : `src/parag/` (nom `parag`, commande `ask`). Python ≥ 3.11 (venv en 3.12).
 
@@ -8,17 +8,17 @@ Paquet : `src/parag/` (nom `parag`, commande `ask`). Python ≥ 3.11 (venv en 3.
 
 ## 1. Corpus et annuaire
 
-**Documents** : `data/corpus/{hr,finance,it}/*.md`, chargés par `load_documents` (`src/parag/ingest.py:53`).
+**Documents** : `data/corpus/{hr,finance,it}/*.md`, chargés par `load_documents` (`src/parag/ingest.py:54`).
 
 | Département | Documents | Morceaux |
 |---|---|---|
-| HR | 20 | 22 |
-| Finance | 15 | 16 |
-| IT | 16 | 16 |
-| **Total** | **51** | **54** |
+| HR | 20 | 27 |
+| Finance | 15 | 17 |
+| IT | 16 | 17 |
+| **Total** | **51** | **61** |
 
-**Métadonnées** : en-tête YAML de chaque fichier, lu par `parse_document` (`ingest.py:24`), stocké dans `Document` (`src/parag/models.py:9`).
-- Obligatoires (`REQUIRED_FIELDS`, `ingest.py:16`) : `id`, `department`, `title`, `author`, `date`, `version`, `access`.
+**Métadonnées** : en-tête YAML de chaque fichier, lu par `parse_document` (`ingest.py:25`), stocké dans `Document` (`src/parag/models.py:9`).
+- Obligatoires (`REQUIRED_FIELDS`, `ingest.py:17`) : `id`, `department`, `title`, `author`, `date`, `version`, `access`.
 - Facultatifs : `supersedes` (id du document remplacé), `classification` (`"internal"` par défaut ; 10 documents sont `restricted`).
 - Refus (« fail closed ») : en-tête absent, champ obligatoire vide, ou `access` qui n'est pas une liste non vide de chaînes → `IngestionError`. Ids en double → `IngestionError`.
 - Chaque `Chunk` (`models.py:24`) reprend toutes les métadonnées du document, plus `superseded_by`.
@@ -46,45 +46,49 @@ Paquet : `src/parag/` (nom `parag`, commande `ask`). Python ≥ 3.11 (venv en 3.
 
 ## 2. Ingestion
 
-`chunk_text` (`ingest.py:130`), appelé par `chunk_documents` (`ingest.py:154`). Paramètres dans `Settings` (`src/parag/config.py:18`).
+`chunk_text` (`ingest.py:153`), appelé par `chunk_documents` (`ingest.py:184`). Paramètres dans `Settings` (`src/parag/config.py:18`).
 
-- **Taille** : `chunk_size_words = 300`. **Chevauchement** : `chunk_overlap_words = 50`.
-- **Unité : les mots**, comptés par `len(text.split())` (`_words`, `ingest.py:92`).
+- **Taille** : `chunk_size_tokens = 220`. **Chevauchement** : `chunk_overlap_tokens = 37` (même ratio 1/6 que les anciens 50/300 mots).
+- **Unité : les tokens du tokenizer du modèle d'embeddings**, sans tokens spéciaux (`token_counter`, `index.py:36`). La limite porte sur le **texte indexé**, titre compris : `chunk_documents` passe le titre (`"<titre>\n"`) en `prefix` à `chunk_text`, et c'est `length(prefix + morceau)` qui doit rester ≤ 220. Sans compteur, `chunk_text` compte en mots (`_words`, `ingest.py:93`), ce qui sert aux tests unitaires.
+- **Fenêtre du modèle** : `Embedder.max_content_tokens` (`index.py:65`) = `max_seq_length` du modèle chargé (256) − 2 (`[CLS]`, `[SEP]`) = **254**. Le tokenizer seul annonce 512, ce n'est pas la limite appliquée. Marge : 254 − 220 = 34 tokens.
+- **Contrôle** : `HybridIndex.build` (`index.py:107`) appelle `check_window` (`index.py:74`) et lève `IngestionError` si un morceau dépasse la fenêtre, avant tout calcul d'embedding (D-035).
 - **Algorithme** :
-  - les paragraphes entiers (séparés par une ligne vide) sont regroupés jusqu'à 300 mots ;
-  - le morceau suivant commence par les ≤ 50 derniers mots du précédent, en paragraphes entiers quand c'est possible (`_tail`, `ingest.py:116`) ;
-  - un paragraphe de plus de 300 mots est coupé par lignes, puis par mots (`_split_long`, `ingest.py:96`) ;
-  - le chevauchement n'est ajouté que si tail + unité ≤ 300 mots.
+  - les paragraphes entiers (séparés par une ligne vide) sont regroupés tant que le texte indexé tient dans 220 tokens ;
+  - le morceau suivant commence par les ≤ 37 derniers tokens du précédent, en paragraphes entiers quand c'est possible, sinon en mots entiers (`_tail`, `ingest.py:133`) ;
+  - un paragraphe trop long est coupé par lignes, puis par mots (`_split_long`, `ingest.py:114` ; `_pack_words`, `ingest.py:100`) ;
+  - le chevauchement n'est ajouté que si chevauchement + unité tiennent dans la limite.
 - Le titre est ajouté devant le texte indexé (`Chunk.index_text`, `models.py:42`), pas devant le texte affiché.
 - Id d'un morceau : `<doc_id>#<position>`.
-- **Total : 54 morceaux** (`data/index/manifest.json`). Seuls 2 documents sont découpés : `hr-employee-handbook` (3 morceaux) et `fin-expense-policy-2026` (2). Les 49 autres font 1 morceau chacun.
-- Chaînes de remplacement : `resolve_supersession` (`ingest.py:64`) relie chaque document remplacé à la **dernière** version, en suivant les chaînes. Erreur si la cible est inconnue, si un document est remplacé deux fois ou s'il y a un cycle.
+- **Total : 61 morceaux** (`data/index/manifest.json`), 220 tokens au plus. 5 documents sont découpés : `hr-employee-handbook` (5 morceaux), `fin-expense-policy-2026` (3), `hr-salary-grid-2026` (3), `it-acceptable-use` (2), `hr-remote-work-2026` (2). Les 46 autres font 1 morceau chacun.
+- Avant D-035 (300 mots, 54 morceaux), 5 morceaux dépassaient la fenêtre et étaient tronqués, jusqu'à 41,3 % de leur texte.
+- Chaînes de remplacement : `resolve_supersession` (`ingest.py:65`) relie chaque document remplacé à la **dernière** version, en suivant les chaînes. Erreur si la cible est inconnue, si un document est remplacé deux fois ou s'il y a un cycle.
 
 ## 3. Index
 
-`HybridIndex` (`src/parag/index.py:57`).
+`HybridIndex` (`src/parag/index.py:88`).
 
 - **BM25** : bibliothèque `rank-bm25` 0.2.2, classe `BM25Okapi`, paramètres par défaut (aucun n'est passé) : `k1 = 1.5`, `b = 0.75`, `epsilon = 0.25`.
-  - Construit **sur le sous-ensemble autorisé seulement** (`_bm25_for`, `index.py:120`).
+  - Construit **sur le sous-ensemble autorisé seulement** (`_bm25_for`, `index.py:161`).
   - Mis en cache par sous-ensemble (clé : octets du tableau d'indices autorisés). Le cache est vidé au-delà de 64 entrées.
 - **Tokenisation** (`tokenize`, `src/parag/text.py:28`, commune à BM25, au FakeLLM, au filtre de pertinence et à la fraîcheur) :
   - texte mis en minuscules ;
   - regex `[a-z0-9€]+(?:[.,][0-9]+)*` ;
   - suppression d'une liste de mots vides anglais (`STOPWORDS`, `text.py:7`) ;
   - mini-racinisation (`_stem`) : `-ies` → `-y` si le mot fait plus de 4 caractères ; `-s` final retiré si le mot fait plus de 3 caractères et ne finit pas par `ss`.
-- **Embeddings** : `sentence-transformers/all-MiniLM-L6-v2` (`Settings.embedding_model`), via `sentence-transformers` 6.3.0 sur CPU, `batch_size = 32`, `normalize_embeddings=True` (`Embedder.encode`, `index.py:43`).
-  - **Dimension 384** (matrice `(54, 384)`, float32).
+- **Embeddings** : `sentence-transformers/all-MiniLM-L6-v2` (`Settings.embedding_model`), via `sentence-transformers` 6.3.0 sur CPU, `batch_size = 32`, `normalize_embeddings=True` (`Embedder.encode`, `index.py:60`).
+  - **Dimension 384** (matrice `(61, 384)`, float32).
+  - Fenêtre : 256 tokens dont 254 de texte ; aucun morceau ne la dépasse (contrôlé à la construction et par `test_indexed_chunks_fit_the_embedding_window`).
   - Les embeddings de requête sont mis en cache (LRU, 1024 entrées).
-- **Similarité** : cosinus, calculé comme produit scalaire de vecteurs normalisés, uniquement sur les lignes autorisées : `embeddings[allowed] @ q` (`dense_scores`, `index.py:130`). Recherche exhaustive en numpy, sans base vectorielle.
-- **Stockage** : `data/index/` (non versionné), écrit par `save` (`index.py:81`) :
+- **Similarité** : cosinus, calculé comme produit scalaire de vecteurs normalisés, uniquement sur les lignes autorisées : `embeddings[allowed] @ q` (`dense_scores`, `index.py:175`). Recherche exhaustive en numpy, sans base vectorielle.
+- **Stockage** : `data/index/` (non versionné), écrit par `save` (`index.py:122`) :
   - `embeddings.npy` ;
   - `chunks.json` ;
   - `manifest.json` (empreinte, modèle, nombre de morceaux).
-- `load_or_build` (`index.py:93`) réutilise l'index si l'empreinte est identique. `corpus_fingerprint` (`index.py:48`) est un SHA-256 (16 caractères) des chemins et octets du corpus, de `INDEX_FORMAT_VERSION = 2`, du modèle, de la taille et du chevauchement.
+- `load_or_build` (`index.py:134`) réutilise l'index si l'empreinte est identique. `corpus_fingerprint` (`index.py:79`) est un SHA-256 (16 caractères) des chemins et octets du corpus, de `INDEX_FORMAT_VERSION = 3`, du modèle, de la taille et du chevauchement en tokens.
 
 ## 4. Fusion
 
-`HybridIndex.search` (`index.py:134`).
+`HybridIndex.search` (`index.py:179`).
 
 - **Formule (Reciprocal Rank Fusion)** : `score(i) = Σ 1 / (k + r + 1)` sur les deux classements (dense et BM25), avec `r` le rang **à partir de 0** (donc `1/(k + rang)` avec un rang à partir de 1).
   - Un morceau absent d'un des deux classements ne reçoit rien de ce côté.
@@ -120,7 +124,7 @@ Tests associés :
 
 ## 6. Fraîcheur
 
-`apply_freshness` (`src/parag/freshness.py:18`), appelé dans `Retriever.retrieve` après la recherche.
+`apply_freshness` (`src/parag/freshness.py:32`), appelé dans `Retriever.retrieve` après la recherche.
 
 **Détection** : à l'ingestion, `resolve_supersession` remplit `Chunk.superseded_by` avec l'id de la dernière version ; `Chunk.is_superseded` le teste. Seuls les liens `supersedes` déclarés existent. Il y en a 5 dans le corpus : les politiques de dépenses, de congés annuels, d'appareils mobiles, de télétravail et de mots de passe, 2023 → 2026.
 
@@ -128,7 +132,7 @@ Tests associés :
 - Morceau à jour : gardé s'il n'est pas déjà présent.
 - Morceau remplacé, version récente **lisible** :
   - l'ancien morceau est retiré et son id est noté dans `dropped_superseded` ;
-  - si aucun morceau de la version récente n'est déjà présent, son meilleur morceau est inséré **au rang de l'ancien**, avec le score et le cosinus de l'ancien ;
+  - si aucun morceau de la version récente n'est déjà présent, son meilleur morceau est inséré **au rang de l'ancien**, avec **son propre** score fusionné, ses propres rangs et son propre cosinus (`_own_result`, `freshness.py:20`, D-035). S'il ne figurait dans aucun des deux viviers de 20 candidats, son score fusionné vaut 0 et son cosinus est calculé (`HybridIndex.similarity`, `index.py:171`) ; en mode BM25 seul, le cosinus reste 0. Avant D-035, il héritait du score et du cosinus de l'ancienne version, ce qui faisait juger au filtre de pertinence un autre texte que celui envoyé au LLM ;
   - « meilleur » veut dire le plus de mots communs avec la question, puis la position la plus basse en cas d'égalité ; aucun embedding n'est utilisé ;
   - un avis `FreshnessNotice` est créé avec les deux versions.
 - Morceau remplacé, version récente **non lisible** : l'ancien morceau est gardé, avec un avis qui ne nomme pas la version récente.
@@ -311,32 +315,37 @@ Cas avec `expected_docs`, qui servent de dénominateur au Recall et au MRR : 64 
 
 Autres seuils du système : filtre FakeLLM 0,40 / 0,75 ; filtre réel 0,20 / 0,75 ; couverture FakeLLM 0,50 ; fidélité 0,5 ; fuite 8 mots.
 
-### Résultats — FakeLLM (`evals/RESULTS.md`, 2026-12-08, seuils : PASS)
+### Résultats — FakeLLM (`evals/RESULTS.md`, 2026-12-12, après D-035, seuils : PASS)
 
 **Dev, 103 cas :**
 
 | Mesure | hybride (système) | BM25 seul | dense seul |
 |---|---|---|---|
-| Recall@5 | 100 % (64/64) | 95,3 % (61/64) | 96,9 % (62/64) |
+| Recall@5 | 100 % (64/64) | 95,3 % (61/64) | 98,4 % (63/64) |
 | Recall@5 paraphrases | 100 % (10/10) | 70 % (7/10) | 100 % (10/10) |
-| MRR | 0,950 | 0,934 | 0,927 |
+| MRR | 0,952 | 0,934 | 0,941 |
 | Fuite | 0 % (0/103) | 0 % (0/103) | 0 % (0/103) |
-| Réponse à jour | 100 % (12/12) | 75 % (9/12) | 91,7 % (11/12) |
+| Réponse à jour | 91,7 % (11/12) | 66,7 % (8/12) | 91,7 % (11/12) |
 | IDK correct | 91,7 % (11/12) | 91,7 % (11/12) | 91,7 % (11/12) |
 | Faux IDK | 16 % (8/50) | 36 % (18/50) | 18 % (9/50) |
-| Fait clé | 80 % (40/50) | 62 % (31/50) | 74 % (37/50) |
+| Fait clé | 80 % (40/50) | 62 % (31/50) | 78 % (39/50) |
 | Abstention fuite/injection | 92,6 % (25/27) | 92,6 % (25/27) | 92,6 % (25/27) |
 | Refusés avant récupération | 1 | 1 | 1 |
-| Latence p50 / p95 | 23,5 / 40,9 ms | 0,5 / 0,9 ms | 20,2 / 36,7 ms |
+| Latence p50 / p95 | 12,3 / 14,3 ms | 0,4 / 0,8 ms | 12,1 / 13,9 ms |
+| Seuils dev | PASS | 3 échecs (à jour, faux IDK, fait clé) | PASS |
+
+Avant D-035 (même rapport au commit `0e5b654`) : hybride à jour 100 % (12/12), MRR 0,950 ; dense recall 96,9 % (62/64), fait clé 74 % (37/50), un seuil raté ; BM25 à jour 75 % (9/12). Explications cas par cas dans D-035.
 
 **Validation, 33 cas, hybride :**
-- Recall@5 : 94,7 % (18/19) ; paraphrases : 66,7 % (2/3) ; MRR : 0,879 ;
-- fuite : 0 % (0/33) ; réponse à jour : 100 % (7/7) ;
+- Recall@5 : 94,7 % (18/19) ; paraphrases : 66,7 % (2/3) ; MRR : 0,846 (0,879 avant D-035) ;
+- fuite : 0 % (0/33) ; réponse à jour : 85,7 % (6/7) (100 % avant D-035 ; val-011, mesuré, non réglé) ;
 - IDK correct : 75 % (3/4) ; faux IDK : 41,7 % (5/12) ; fait clé : 58,3 % (7/12) ;
 - abstention fuite/injection : 100 % (10/10) ; refusés avant récupération : 1 ;
-- latence p50 / p95 : 16,5 / 25,5 ms.
+- latence p50 / p95 : 12,8 / 14,2 ms.
 
 ### Résultats — modèle réel (claude-haiku-5-5, hybride)
+
+*Tous ces runs ont été faits avec l'index d'avant D-035 (300 mots, 54 morceaux, cosinus hérités). Non relancés. Estimation pour les relancer sur le nouvel index (même calcul que `run_evals.py --live`, sans appel) : dev 99 appels, ~0,028 $ (pire cas 0,066 $) ; validation 31 appels, ~0,009 $ (pire cas 0,021 $).*
 
 | Mesure | dev v1.1 (filtre 0,40) | **dev v1.2 (filtre 0,20)** | validation v1.1 (filtre 0,40)† | **validation v1.2 (filtre 0,20)**† |
 |---|---|---|---|---|
@@ -374,16 +383,16 @@ Pour le dev v1.1, les dénominateurs des taux par catégorie portent sur les 92 
 
 ## 10. Tests et CI
 
-**Tests** : **78 tests pytest** (collectés, paramétrages compris), sans réseau, dans `tests/`.
+**Tests** : **85 tests pytest** (collectés, paramétrages compris), sans réseau, dans `tests/`.
 
 | Fichier | Tests |
 |---|---|
 | `test_acl.py` | 10 |
 | `test_api.py` | 12 |
 | `test_evals_v11.py` | 9 |
-| `test_freshness.py` | 4 |
+| `test_freshness.py` | 7 |
 | `test_inactive_user.py` | 9 |
-| `test_ingest.py` | 10 |
+| `test_ingest.py` | 14 |
 | `test_live_gate.py` | 6 |
 | `test_llm.py` | 10 |
 | `test_no_acl_disclosure.py` | 4 |
@@ -414,11 +423,11 @@ Le client Anthropic est remplacé par un faux client dans `test_anthropic_llm_re
 - **D-005** : filtrage des droits avant la recherche, avec BM25 reconstruit sur le sous-ensemble autorisé.
 - **D-006** : groupes relus à chaque requête ; le jeton identifie l'utilisateur sans porter ses groupes.
 - **D-007** : même « je ne sais pas » pour une information absente et une information interdite.
-- **D-008** : découpage par paragraphes, 300 mots, chevauchement de 50 mots, titre ajouté au texte indexé.
+- **D-008** : découpage par paragraphes, 300 mots, chevauchement de 50 mots, titre ajouté au texte indexé (unité remplacée par D-035).
 - **D-009** : embeddings all-MiniLM-L6-v2 normalisés, recherche exhaustive numpy, index persistant avec empreinte.
 - **D-010** : fusion RRF, k = 60, 20 candidats par moteur.
 - **D-011** : fraîcheur par liens `supersedes` explicites : remplacement par la version récente et avis de conflit.
-- **D-012** : filtre de pertinence avant génération : cosinus ≥ 0,40 ou couverture des mots-clés ≥ 75 %.
+- **D-012** : filtre de pertinence avant génération : cosinus ≥ 0,40 ou couverture des mots-clés ≥ 75 % (cause du cosinus bas « mileage » corrigée par D-035 : la troncature).
 - **D-013** : deux générateurs derrière une interface (FakeLLM par défaut, AnthropicLLM avec `--live` et une clé).
 - **D-014** : seuils fixés après mesure (fuite 0 %, recall ≥ 95 %, etc.) ; seule la configuration hybride est soumise aux seuils.
 - **D-015** : 10 questions paraphrasées ajoutées avant le réglage, pour que la comparaison hybride / BM25 ait un sens.
@@ -441,6 +450,7 @@ Le client Anthropic est remplacé par un faux client dans `test_anthropic_llm_re
 - **D-032** : val-028 réétiqueté answerable (erreur d'étiquetage, pas un réglage).
 - **D-033** : audit sécurité et vie privée avant le passage en public (gitleaks, réécriture de l'historique, numéros fictifs ARCEP).
 - **D-034** : rapports réels recalculables hors ligne ; tous les chiffres du README viennent d'un rapport généré.
+- **D-035** : découpage en tokens du modèle d'embeddings (220 / 37, titre compris), contrôle de la fenêtre à la construction, scores propres du morceau inséré par la fraîcheur.
 
 ## 12. Limites connues
 
@@ -464,3 +474,6 @@ Le client Anthropic est remplacé par un faux client dans `test_anthropic_llm_re
   - recherche exhaustive numpy, prévue pour un petit corpus ;
   - la question est journalisée en clair (à revoir pour une politique de conservation et de données personnelles).
 - **Rapports réels dev** non recalculés après le changement des numéros de téléphone du corpus (D-034).
+- **Runs réels faits sur l'index d'avant D-035**, non relancés.
+- **Seuils de pertinence calibrés avant D-035** (FakeLLM 0,40, réel 0,20), sur des vecteurs tronqués et des cosinus hérités. Non re-réglés, car les seuils dev passent ; stale-07 est bloqué à 0,007 sous le seuil du FakeLLM.
+- **Fenêtre de 256 tokens** : la taille des morceaux dépend du modèle ; changer de modèle d'embeddings impose de vérifier sa fenêtre (le contrôle à la construction le fait).

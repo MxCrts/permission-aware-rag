@@ -23,9 +23,12 @@ class Settings:
 
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
-    # Chunking (words). Most policy documents fit in one chunk; long ones are split.
-    chunk_size_words: int = 300
-    chunk_overlap_words: int = 50
+    # Chunking, in tokens of the EMBEDDING model's tokenizer (D-035). The bound applies to the indexed
+    # text (title line + chunk). all-MiniLM-L6-v2 embeds at most max_seq_length = 256 tokens, 254 of
+    # content after [CLS]/[SEP]; anything longer is silently truncated. 220 leaves a 34-token margin.
+    # The overlap keeps the v1.0 ratio (50/300 words = 1/6): 220 / 6 ~ 37 tokens.
+    chunk_size_tokens: int = 220
+    chunk_overlap_tokens: int = 37
 
     # Retrieval
     top_k: int = 5

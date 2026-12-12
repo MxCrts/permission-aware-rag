@@ -27,7 +27,7 @@ class Retriever:
         timings["search_ms"] = (time.perf_counter() - t1) * 1000
 
         t2 = time.perf_counter()
-        fresh, notices, dropped = apply_freshness(query, candidates, self.index, user, top_k)
+        fresh, notices, dropped = apply_freshness(query, candidates, self.index, user, top_k, mode=mode)
         timings["freshness_ms"] = (time.perf_counter() - t2) * 1000
 
         timings["retrieval_total_ms"] = (time.perf_counter() - t0) * 1000
